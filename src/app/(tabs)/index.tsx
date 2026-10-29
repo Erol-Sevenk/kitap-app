@@ -1,3 +1,4 @@
+import { theme } from '../../theme';
 import { View, Text, StyleSheet } from 'react-native';
 
 export default function HomeScreen() {
@@ -7,4 +8,8 @@ export default function HomeScreen() {
     </View>
   );
 }
-const styles = StyleSheet.create({ container: { flex: 1, justifyContent: 'center', alignItems: 'center' }});
+
+const styles = StyleSheet.create({
+  container: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: theme.colors.background },
+  title: { fontSize: theme.typography.h1, fontWeight: 'bold', color: theme.colors.text }
+});

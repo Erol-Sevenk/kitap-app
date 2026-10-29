@@ -1,3 +1,4 @@
+import { theme } from '../../theme';
 import React, { useState, useEffect, useRef } from 'react';
 import { View, TextInput, FlatList, ActivityIndicator, Text, StyleSheet, Keyboard } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -102,13 +103,22 @@ export default function SearchScreen() {
           keyExtractor={(item, index) => `${item.id}-${index}`}
           renderItem={({ item }) => (
             <BookListItem
-              book={item}
-              onPress={() => {
-                Keyboard.dismiss();
-                // 3. haftadaki kitap detay sayfasına yönlendirecek
-                router.push(`/book/${item.id}`); 
-              }}
-            />
+  book={item}
+  onPress={() => {
+    Keyboard.dismiss();
+    
+    // Sadece ID'yi değil, kitabın diğer bilgilerini de detay sayfasına taşıyoruz
+    router.push({
+      pathname: `/book/${item.id}`,
+      params: {
+        title: item.title,
+        authors: item.authors ? item.authors.join(', ') : 'Bilinmeyen Yazar',
+        thumbnail: item.thumbnail
+      }
+    }); 
+  }}
+/>
+           
           )}
           contentContainerStyle={styles.listContainer}
           ListEmptyComponent={renderEmpty}
@@ -123,12 +133,14 @@ export default function SearchScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f5f5f5' },
+  container: { flex: 1, backgroundColor: theme.colors.background },
   searchInput: { 
-    height: 50, backgroundColor: '#fff', margin: 16, borderRadius: 8, paddingHorizontal: 16, fontSize: 16, 
-    elevation: 2, shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.1, shadowRadius: 3 
+    height: 50, backgroundColor: theme.colors.surface, margin: theme.spacing.l, 
+    borderRadius: theme.borderRadius.s, paddingHorizontal: theme.spacing.l, 
+    fontSize: theme.typography.body, color: theme.colors.text,
+    borderWidth: 1, borderColor: theme.colors.border
   },
   loader: { marginTop: 40 },
   listContainer: { paddingBottom: 20 },
-  centerText: { textAlign: 'center', marginTop: 40, color: '#666', fontSize: 16 }
+  centerText: { textAlign: 'center', marginTop: 40, color: theme.colors.textLight, fontSize: theme.typography.body }
 });

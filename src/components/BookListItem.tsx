@@ -1,3 +1,4 @@
+import { theme } from '../theme';
 import React from 'react';
 import { View, Text, Image, StyleSheet, TouchableOpacity } from 'react-native';
 import { Book } from '../types/book';
@@ -32,51 +33,13 @@ export default function BookListItem({ book, onPress }: Props) {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flexDirection: 'row',
-    padding: 12,
-    backgroundColor: '#fff',
-    marginHorizontal: 16,
-    marginBottom: 12,
-    borderRadius: 8,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.1,
-    shadowRadius: 3,
-    elevation: 2, // Android için gölge
+  container: { 
+    flexDirection: 'row', padding: theme.spacing.m, 
+    backgroundColor: theme.colors.surface, 
+    borderBottomWidth: 1, borderBottomColor: theme.colors.border 
   },
-  cover: {
-    width: 60,
-    height: 90,
-    borderRadius: 4,
-  },
-  placeholder: {
-    backgroundColor: '#e1e4e8',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  placeholderText: {
-    fontSize: 10,
-    color: '#6a737d',
-  },
-  infoContainer: {
-    flex: 1,
-    marginLeft: 12,
-    justifyContent: 'center',
-  },
-  title: {
-    fontSize: 16,
-    fontWeight: 'bold',
-    color: '#333',
-    marginBottom: 4,
-  },
-  author: {
-    fontSize: 14,
-    color: '#666',
-    marginBottom: 4,
-  },
-  year: {
-    fontSize: 12,
-    color: '#999',
-  },
+  thumbnail: { width: 50, height: 75, marginRight: theme.spacing.m, borderRadius: theme.borderRadius.s, backgroundColor: theme.colors.border },
+  infoContainer: { flex: 1, justifyContent: 'center' },
+  title: { fontSize: theme.typography.body, fontWeight: 'bold', color: theme.colors.text, marginBottom: theme.spacing.s },
+  authors: { fontSize: theme.typography.caption, color: theme.colors.textLight }
 });
