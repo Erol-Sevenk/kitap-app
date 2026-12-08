@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -6,6 +6,8 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   FlatList,
+  ScrollView,
+  Image,
   Alert,
   Platform,
 } from 'react-native';
@@ -23,10 +25,34 @@ import {
 import { db } from '../../../firebaseConfig';
 import { useAuth } from '../../context/AuthContext';
 import { Review } from '../../types/review';
+import { ReadingListItem, ReadingStatus } from '../../types/readingList';
 import ReviewCard from '../../components/ReviewCard';
 import { theme } from '../../theme';
 
 type ProfileTab = 'reviews' | 'readingList';
+type RatingFilter = 'all' | '5' | '4' | '3_or_less';
+type SortOption = 'newest' | 'highest';
+type ReadingStatusFilter = 'all' | ReadingStatus;
+
+const RATING_FILTERS: { key: RatingFilter; label: string }[] = [
+  { key: 'all', label: 'Tümü' },
+  { key: '5', label: '5 ★' },
+  { key: '4', label: '4 ★' },
+  { key: '3_or_less', label: '3 ★ ve altı' },
+];
+
+const READING_FILTERS: { key: ReadingStatusFilter; label: string }[] = [
+  { key: 'all', label: 'Tümü' },
+  { key: 'want_to_read', label: 'Okunacak' },
+  { key: 'reading', label: 'Okunuyor' },
+  { key: 'completed', label: 'Okundu' },
+];
+
+const STATUS_LABELS: Record<ReadingStatus, string> = {
+  want_to_read: 'Okunacak',
+  reading: 'Okunuyor',
+  completed: 'Okundu',
+};
 
 export default function ProfileScreen() {
   const { user, logout } = useAuth();
@@ -38,6 +64,14 @@ export default function ProfileScreen() {
 
   const [myReviews, setMyReviews] = useState<Review[]>([]);
   const [loadingReviews, setLoadingReviews] = useState(true);
+
+  const [readingList, setReadingList] = useState<ReadingListItem[]>([]);
+  const [loadingReadingList, setLoadingReadingList] = useState(true);
+
+  // Sekme Filtre State'leri
+  const [ratingFilter, setRatingFilter] = useState<RatingFilter>('all');
+  const [sortBy, setSortBy] = useState<SortOption>('newest');
+  const [readingFilter, setReadingFilter] = useState<ReadingStatusFilter>('all');
 
   // 1. Kullanıcı profil bilgisini çek
   useEffect(() => {
@@ -65,7 +99,7 @@ export default function ProfileScreen() {
     fetchUserProfile();
   }, [user]);
 
-  // 2. Sadece giriş yapan kullanıcının incelemelerini canlı dinle
+  // 2. Kullanıcının incelemelerini canlı dinle
   useEffect(() => {
     if (!user) {
       setMyReviews([]);
@@ -85,14 +119,6 @@ export default function ProfileScreen() {
           id: docSnap.id,
           ...(docSnap.data() as Omit<Review, 'id'>),
         }));
-
-        // En yeniden eskiye sırala
-        fetched.sort((a, b) => {
-          const timeA = a.createdAt?.toMillis ? a.createdAt.toMillis() : Date.now();
-          const timeB = b.createdAt?.toMillis ? b.createdAt.toMillis() : Date.now();
-          return timeB - timeA;
-        });
-
         setMyReviews(fetched);
         setLoadingReviews(false);
       },
@@ -104,6 +130,70 @@ export default function ProfileScreen() {
 
     return () => unsubscribe();
   }, [user]);
+
+  // 3. Kullanıcının okuma listesini canlı dinle
+  useEffect(() => {
+    if (!user) {
+      setReadingList([]);
+      setLoadingReadingList(false);
+      return;
+    }
+
+    const listRef = collection(db, 'users', user.uid, 'readingList');
+
+    const unsubscribe = onSnapshot(
+      listRef,
+      (snapshot) => {
+        const fetched: ReadingListItem[] = snapshot.docs.map((docSnap) => ({
+          bookId: docSnap.id,
+          ...(docSnap.data() as Omit<ReadingListItem, 'bookId'>),
+        }));
+
+        // En son güncellenenden eskiye sırala
+        fetched.sort((a, b) => {
+          const timeA = a.updatedAt?.toMillis ? a.updatedAt.toMillis() : Date.now();
+          const timeB = b.updatedAt?.toMillis ? b.updatedAt.toMillis() : Date.now();
+          return timeB - timeA;
+        });
+
+        setReadingList(fetched);
+        setLoadingReadingList(false);
+      },
+      (error) => {
+        console.error('Okuma listesi çekilirken hata:', error);
+        setLoadingReadingList(false);
+      }
+    );
+
+    return () => unsubscribe();
+  }, [user]);
+
+  // 4. İncelemeleri puan filtresi ve sıralamaya göre anlık süz
+  const filteredReviews = useMemo(() => {
+    const filtered = myReviews.filter((item) => {
+      if (ratingFilter === '5') return item.rating === 5;
+      if (ratingFilter === '4') return item.rating === 4;
+      if (ratingFilter === '3_or_less') return item.rating <= 3;
+      return true;
+    });
+
+    return [...filtered].sort((a, b) => {
+      const timeA = a.createdAt?.toMillis ? a.createdAt.toMillis() : Date.now();
+      const timeB = b.createdAt?.toMillis ? b.createdAt.toMillis() : Date.now();
+
+      if (sortBy === 'highest') {
+        if (b.rating !== a.rating) return b.rating - a.rating;
+        return timeB - timeA;
+      }
+      return timeB - timeA;
+    });
+  }, [myReviews, ratingFilter, sortBy]);
+
+  // 5. Okuma listesini seçili duruma göre anlık süz
+  const filteredReadingList = useMemo(() => {
+    if (readingFilter === 'all') return readingList;
+    return readingList.filter((item) => item.status === readingFilter);
+  }, [readingList, readingFilter]);
 
   const handleDelete = (reviewId: string) => {
     const performDelete = async () => {
@@ -129,6 +219,11 @@ export default function ProfileScreen() {
         ]
       );
     }
+  };
+
+  const resetReviewFilters = () => {
+    setRatingFilter('all');
+    setSortBy('newest');
   };
 
   const avatarLetter = username ? username.charAt(0).toUpperCase() : '?';
@@ -188,10 +283,88 @@ export default function ProfileScreen() {
               activeTab === 'readingList' && styles.activeTabText,
             ]}
           >
-            Okuma Listem
+            Okuma Listem ({readingList.length})
           </Text>
         </TouchableOpacity>
       </View>
+
+      {/* Aktif Sekmeye Özel Filtre Şeridi */}
+      {activeTab === 'reviews' ? (
+        <View style={styles.filterBarWrapper}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.filterBarContent}
+          >
+            <TouchableOpacity
+              style={styles.sortChip}
+              onPress={() =>
+                setSortBy((prev) => (prev === 'newest' ? 'highest' : 'newest'))
+              }
+            >
+              <Ionicons
+                name="swap-vertical-outline"
+                size={14}
+                color={theme.colors.primary}
+                style={{ marginRight: 4 }}
+              />
+              <Text style={styles.sortChipText}>
+                {sortBy === 'newest' ? 'En Yeni' : 'En Yüksek Puan'}
+              </Text>
+            </TouchableOpacity>
+
+            <View style={styles.filterDivider} />
+
+            {RATING_FILTERS.map((filter) => {
+              const isSelected = ratingFilter === filter.key;
+              return (
+                <TouchableOpacity
+                  key={filter.key}
+                  style={[styles.filterChip, isSelected && styles.filterChipActive]}
+                  onPress={() => setRatingFilter(filter.key)}
+                >
+                  <Text
+                    style={[
+                      styles.filterChipText,
+                      isSelected && styles.filterChipTextActive,
+                    ]}
+                  >
+                    {filter.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+        </View>
+      ) : (
+        <View style={styles.filterBarWrapper}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.filterBarContent}
+          >
+            {READING_FILTERS.map((filter) => {
+              const isSelected = readingFilter === filter.key;
+              return (
+                <TouchableOpacity
+                  key={filter.key}
+                  style={[styles.filterChip, isSelected && styles.filterChipActive]}
+                  onPress={() => setReadingFilter(filter.key)}
+                >
+                  <Text
+                    style={[
+                      styles.filterChipText,
+                      isSelected && styles.filterChipTextActive,
+                    ]}
+                  >
+                    {filter.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+        </View>
+      )}
 
       {/* Sekme İçerikleri */}
       <View style={styles.contentContainer}>
@@ -202,10 +375,12 @@ export default function ProfileScreen() {
             </View>
           ) : (
             <FlatList
-              data={myReviews}
+              data={filteredReviews}
               keyExtractor={(item) => item.id}
               contentContainerStyle={
-                myReviews.length === 0 ? styles.emptyListContainer : styles.listContainer
+                filteredReviews.length === 0
+                  ? styles.emptyListContainer
+                  : styles.listContainer
               }
               renderItem={({ item }) => (
                 <ReviewCard
@@ -225,15 +400,136 @@ export default function ProfileScreen() {
                 />
               )}
               ListEmptyComponent={
+                myReviews.length > 0 ? (
+                  <View style={styles.emptyState}>
+                    <Ionicons
+                      name="filter-outline"
+                      size={40}
+                      color={theme.colors.textLight}
+                    />
+                    <Text style={styles.emptyTitle}>Sonuç bulunamadı</Text>
+                    <Text style={styles.emptySubtitle}>
+                      Seçili puan filtresine uygun bir incelemen yok.
+                    </Text>
+                    <TouchableOpacity
+                      style={styles.discoverButton}
+                      onPress={resetReviewFilters}
+                    >
+                      <Text style={styles.discoverButtonText}>Filtreyi Sıfırla</Text>
+                    </TouchableOpacity>
+                  </View>
+                ) : (
+                  <View style={styles.emptyState}>
+                    <Ionicons
+                      name="create-outline"
+                      size={40}
+                      color={theme.colors.textLight}
+                    />
+                    <Text style={styles.emptyTitle}>Henüz incelemen yok</Text>
+                    <Text style={styles.emptySubtitle}>
+                      Keşfet sekmesinden bir kitap seçip ilk incelemeni paylaşabilirsin.
+                    </Text>
+                    <TouchableOpacity
+                      style={styles.discoverButton}
+                      onPress={() => router.push('/(tabs)/search')}
+                    >
+                      <Text style={styles.discoverButtonText}>Kitap Keşfet</Text>
+                    </TouchableOpacity>
+                  </View>
+                )
+              }
+            />
+          )
+        ) : loadingReadingList ? (
+          <View style={styles.centerContainer}>
+            <ActivityIndicator size="large" color={theme.colors.primary} />
+          </View>
+        ) : (
+          <FlatList
+            data={filteredReadingList}
+            keyExtractor={(item) => item.bookId}
+            contentContainerStyle={
+              filteredReadingList.length === 0
+                ? styles.emptyListContainer
+                : styles.listContainer
+            }
+            renderItem={({ item }) => (
+              <TouchableOpacity
+                style={styles.readingCard}
+                activeOpacity={0.75}
+                onPress={() =>
+                  router.push({
+                    pathname: `/book/${item.bookId}`,
+                    params: {
+                      title: item.title,
+                      authors: item.authors,
+                      thumbnail: item.thumbnail || '',
+                    },
+                  })
+                }
+              >
+                {item.thumbnail ? (
+                  <Image
+                    source={{ uri: item.thumbnail }}
+                    style={styles.readingThumbnail}
+                  />
+                ) : (
+                  <View style={styles.readingPlaceholder}>
+                    <Ionicons name="book" size={20} color={theme.colors.textLight} />
+                  </View>
+                )}
+
+                <View style={styles.readingInfo}>
+                  <Text style={styles.readingTitle} numberOfLines={2}>
+                    {item.title}
+                  </Text>
+                  <Text style={styles.readingAuthors} numberOfLines={1}>
+                    {item.authors}
+                  </Text>
+                  <View style={styles.statusBadge}>
+                    <Text style={styles.statusBadgeText}>
+                      {STATUS_LABELS[item.status]}
+                    </Text>
+                  </View>
+                </View>
+
+                <Ionicons
+                  name="chevron-forward"
+                  size={20}
+                  color={theme.colors.textLight}
+                />
+              </TouchableOpacity>
+            )}
+            ListEmptyComponent={
+              readingList.length > 0 ? (
                 <View style={styles.emptyState}>
                   <Ionicons
-                    name="create-outline"
+                    name="filter-outline"
                     size={40}
                     color={theme.colors.textLight}
                   />
-                  <Text style={styles.emptyTitle}>Henüz incelemen yok</Text>
+                  <Text style={styles.emptyTitle}>Bu kategoride kitap yok</Text>
                   <Text style={styles.emptySubtitle}>
-                    Keşfet sekmesinden bir kitap seçip ilk incelemeni paylaşabilirsin.
+                    Seçili okuma durumuna ait bir kitabın bulunmuyor.
+                  </Text>
+                  <TouchableOpacity
+                    style={styles.discoverButton}
+                    onPress={() => setReadingFilter('all')}
+                  >
+                    <Text style={styles.discoverButtonText}>Tümünü Göster</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : (
+                <View style={styles.emptyState}>
+                  <Ionicons
+                    name="bookmark-outline"
+                    size={40}
+                    color={theme.colors.textLight}
+                  />
+                  <Text style={styles.emptyTitle}>Okuma listen boş</Text>
+                  <Text style={styles.emptySubtitle}>
+                    Kitap detay ekranından kitapları Okunacak, Okunuyor veya Okundu olarak
+                    kaydedebilirsin.
                   </Text>
                   <TouchableOpacity
                     style={styles.discoverButton}
@@ -242,17 +538,9 @@ export default function ProfileScreen() {
                     <Text style={styles.discoverButtonText}>Kitap Keşfet</Text>
                   </TouchableOpacity>
                 </View>
-              }
-            />
-          )
-        ) : (
-          <View style={styles.emptyState}>
-            <Ionicons name="bookmark-outline" size={40} color={theme.colors.textLight} />
-            <Text style={styles.emptyTitle}>Okuma Listem</Text>
-            <Text style={styles.emptySubtitle}>
-              Kaydettiğin kitaplar ileride bu sekmede listelenecek.
-            </Text>
-          </View>
+              )
+            }
+          />
         )}
       </View>
     </View>
@@ -333,6 +621,57 @@ const styles = StyleSheet.create({
     color: theme.colors.primary,
     fontWeight: 'bold',
   },
+  filterBarWrapper: {
+    backgroundColor: theme.colors.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: theme.colors.border,
+  },
+  filterBarContent: {
+    paddingHorizontal: theme.spacing.l,
+    paddingVertical: theme.spacing.m,
+    alignItems: 'center',
+    gap: theme.spacing.m,
+  },
+  sortChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: theme.spacing.m,
+    paddingVertical: 6,
+    borderRadius: theme.borderRadius.round,
+    backgroundColor: theme.colors.background,
+    borderWidth: 1,
+    borderColor: theme.colors.primary,
+  },
+  sortChipText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: theme.colors.primary,
+  },
+  filterDivider: {
+    width: 1,
+    height: 20,
+    backgroundColor: theme.colors.border,
+  },
+  filterChip: {
+    paddingHorizontal: theme.spacing.l,
+    paddingVertical: 6,
+    borderRadius: theme.borderRadius.round,
+    backgroundColor: theme.colors.background,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+  },
+  filterChipActive: {
+    backgroundColor: theme.colors.primary,
+    borderColor: theme.colors.primary,
+  },
+  filterChipText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: theme.colors.textLight,
+  },
+  filterChipTextActive: {
+    color: '#FFF',
+  },
   contentContainer: {
     flex: 1,
   },
@@ -349,6 +688,60 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     padding: theme.spacing.xl,
+  },
+  readingCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: theme.colors.surface,
+    padding: theme.spacing.m,
+    borderRadius: theme.borderRadius.m,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    marginBottom: theme.spacing.m,
+  },
+  readingThumbnail: {
+    width: 50,
+    height: 75,
+    borderRadius: theme.borderRadius.s,
+    backgroundColor: theme.colors.border,
+  },
+  readingPlaceholder: {
+    width: 50,
+    height: 75,
+    borderRadius: theme.borderRadius.s,
+    backgroundColor: theme.colors.border,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  readingInfo: {
+    flex: 1,
+    marginLeft: theme.spacing.m,
+    marginRight: theme.spacing.s,
+  },
+  readingTitle: {
+    fontSize: theme.typography.body,
+    fontWeight: 'bold',
+    color: theme.colors.text,
+    marginBottom: 2,
+  },
+  readingAuthors: {
+    fontSize: theme.typography.caption,
+    color: theme.colors.textLight,
+    marginBottom: theme.spacing.s,
+  },
+  statusBadge: {
+    alignSelf: 'flex-start',
+    backgroundColor: theme.colors.background,
+    borderWidth: 1,
+    borderColor: theme.colors.primary,
+    paddingHorizontal: theme.spacing.m,
+    paddingVertical: 2,
+    borderRadius: theme.borderRadius.round,
+  },
+  statusBadgeText: {
+    fontSize: theme.typography.caption,
+    fontWeight: '600',
+    color: theme.colors.primary,
   },
   emptyState: {
     flex: 1,
