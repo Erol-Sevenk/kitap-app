@@ -1,35 +1,36 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
-  View,
-  TextInput,
-  FlatList,
   ActivityIndicator,
-  Text,
-  StyleSheet,
+  FlatList,
   Keyboard,
+  StyleSheet,
+  Text,
+  TextInput,
   TouchableOpacity,
-  ScrollView,
+  View,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import {
-  searchBooks,
-  SearchMode,
-  SearchLanguage,
-} from '../../api/googleBooks';
+import { PAGE_SIZE, searchBooks, SearchLanguage, SearchMode } from '../../api/googleBooks';
 import { Book } from '../../types/book';
 import { useDebounce } from '../../hooks/useDebounce';
 import BookListItem from '../../components/BookListItem';
+import FilterBar from '../../components/FilterBar';
+import FilterChip from '../../components/FilterChip';
+import StateMessage from '../../components/StateMessage';
 import { theme } from '../../theme';
 
-const SEARCH_MODES: { key: Exclude<SearchMode, 'subject'>; label: string }[] = [
-  { key: 'all', label: 'Tümü' },
-  { key: 'title', label: 'Kitap Adı' },
-  { key: 'author', label: 'Yazar' },
-  { key: 'isbn', label: 'ISBN' },
+// Kategori (subject) araması çiplerle değil, hazır kategori kartlarıyla yapılır
+type TextSearchMode = Exclude<SearchMode, 'subject'>;
+
+const SEARCH_MODES: { key: TextSearchMode; label: string; placeholder: string }[] = [
+  { key: 'all', label: 'Tümü', placeholder: 'Kitap, yazar veya ISBN ara...' },
+  { key: 'title', label: 'Kitap Adı', placeholder: 'Kitap adı ara (örn: Suç ve Ceza)...' },
+  { key: 'author', label: 'Yazar', placeholder: 'Yazar adı ara (örn: Sabahattin Ali)...' },
+  { key: 'isbn', label: 'ISBN', placeholder: 'ISBN numarası gir...' },
 ];
 
-const QUICK_CATEGORIES: { label: string; subject: string; icon: keyof typeof Ionicons.glyphMap }[] = [
+const CATEGORIES: { label: string; subject: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { label: 'Roman', subject: 'fiction', icon: 'book-outline' },
   { label: 'Klasikler', subject: 'classics', icon: 'library-outline' },
   { label: 'Bilim Kurgu', subject: 'science fiction', icon: 'planet-outline' },
@@ -40,7 +41,7 @@ const QUICK_CATEGORIES: { label: string; subject: string; icon: keyof typeof Ion
 
 export default function SearchScreen() {
   const [query, setQuery] = useState('');
-  const [searchMode, setSearchMode] = useState<Exclude<SearchMode, 'subject'>>('all');
+  const [searchMode, setSearchMode] = useState<TextSearchMode>('all');
   const [language, setLanguage] = useState<SearchLanguage>('tr');
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
 
@@ -57,166 +58,146 @@ export default function SearchScreen() {
   const debouncedQuery = useDebounce(query, 450);
   const router = useRouter();
 
-  const activeQuery = selectedCategory ? selectedCategory : debouncedQuery;
+  const activeQuery = selectedCategory ?? debouncedQuery;
   const activeMode: SearchMode = selectedCategory ? 'subject' : searchMode;
+  const hasQuery = activeQuery.trim().length >= 2;
 
-  // Arama veya kategori seçimi tetikleyicisi
+  // Arama metni, mod, dil veya kategori değişince ilk sayfayı getir
   useEffect(() => {
-    const abortController = new AbortController();
+    const controller = new AbortController();
     searchId.current += 1;
+    startIndex.current = 0;
     setLoadingMore(false);
+    setError(null);
 
-    const fetchInitialBooks = async () => {
-      if (activeQuery.trim().length < 2) {
-        setResults([]);
-        setError(null);
-        setHasMore(true);
-        return;
-      }
+    if (!hasQuery) {
+      setResults([]);
+      setLoading(false);
+      return;
+    }
 
+    const fetchFirstPage = async () => {
       setLoading(true);
-      setError(null);
-      startIndex.current = 0;
-
       try {
-        const data = await searchBooks(activeQuery, {
-          startIndex: 0,
+        const books = await searchBooks(activeQuery, {
           mode: activeMode,
           language,
-          signal: abortController.signal,
+          signal: controller.signal,
         });
-        if (!abortController.signal.aborted) {
-          setResults(data);
-          setHasMore(data.length >= 15);
-        }
+        if (controller.signal.aborted) return;
+        setResults(books);
+        setHasMore(books.length > 0);
       } catch (err: any) {
-        if (err.name !== 'AbortError') {
-          setError(err.message || 'Kitaplar yüklenirken bir hata oluştu.');
-          setResults([]);
-        }
-      } finally {
-        if (!abortController.signal.aborted) {
-          setLoading(false);
-        }
+        if (controller.signal.aborted) return;
+        setResults([]);
+        setError(err.message);
       }
+      setLoading(false);
     };
 
-    fetchInitialBooks();
+    fetchFirstPage();
+    return () => controller.abort();
+  }, [activeQuery, activeMode, language, hasQuery, retryCount]);
 
-    return () => {
-      abortController.abort();
-    };
-  }, [activeQuery, activeMode, language, retryCount]);
-
-  // Sayfalama (daha fazla yükle)
+  // Liste sonuna gelince sonraki sayfayı ekle
   const loadMoreBooks = async () => {
     if (loading || loadingMore || !hasMore || results.length === 0) return;
 
-    setLoadingMore(true);
-    const nextIndex = startIndex.current + 20;
     const requestId = searchId.current;
-
+    const nextIndex = startIndex.current + PAGE_SIZE;
+    setLoadingMore(true);
     try {
-      const newData = await searchBooks(activeQuery, {
+      const books = await searchBooks(activeQuery, {
         startIndex: nextIndex,
         mode: activeMode,
         language,
       });
-
       if (requestId !== searchId.current) return;
 
       startIndex.current = nextIndex;
-      if (newData.length === 0) {
-        setHasMore(false);
-      } else {
-        setResults((prev) => {
-          const existingIds = new Set(prev.map((b) => b.id));
-          const uniqueNew = newData.filter((b) => !existingIds.has(b.id));
-          return [...prev, ...uniqueNew];
-        });
-        if (newData.length < 15) setHasMore(false);
-      }
-    } catch {
-      // Sayfalama hatasında mevcut listeyi koru
+      setHasMore(books.length > 0);
+      setResults((prev) => {
+        const existingIds = new Set(prev.map((b) => b.id));
+        return [...prev, ...books.filter((b) => !existingIds.has(b.id))];
+      });
+    } catch (err) {
+      // Mevcut liste korunur, kullanıcı tekrar kaydırınca yeniden denenir
+      console.error('Sonraki sayfa yüklenemedi:', err);
     } finally {
       if (requestId === searchId.current) setLoadingMore(false);
     }
   };
 
   const handleQueryChange = (text: string) => {
-    if (selectedCategory) setSelectedCategory(null);
+    setSelectedCategory(null);
     setQuery(text);
   };
 
   const handleCategoryPress = (subject: string) => {
     Keyboard.dismiss();
     setQuery('');
-    setSelectedCategory((prev) => (prev === subject ? null : subject));
+    setSelectedCategory(subject);
   };
 
-  const handleClearSearch = () => {
+  const handleClear = () => {
     setQuery('');
     setSelectedCategory(null);
-    setResults([]);
-    setError(null);
+  };
+
+  const openBook = (book: Book) => {
+    Keyboard.dismiss();
+    router.push({
+      pathname: '/book/[id]',
+      params: {
+        id: book.id,
+        title: book.title,
+        authors: book.authors.join(', '),
+        thumbnail: book.thumbnail ?? '',
+      },
+    });
   };
 
   const renderEmpty = () => {
-    if (loading) return null;
-
     if (error) {
       return (
-        <View style={styles.stateBox}>
-          <Ionicons name="cloud-offline-outline" size={44} color={theme.colors.error} />
-          <Text style={styles.stateTitle}>Bir sorun oluştu</Text>
-          <Text style={styles.stateSubtitle}>{error}</Text>
-          <TouchableOpacity
-            style={styles.retryButton}
-            onPress={() => setRetryCount((c) => c + 1)}
-          >
-            <Text style={styles.retryButtonText}>Tekrar Dene</Text>
-          </TouchableOpacity>
-        </View>
+        <StateMessage
+          isError
+          icon="cloud-offline-outline"
+          title="Bir sorun oluştu"
+          message={error}
+          buttonText="Tekrar Dene"
+          onButtonPress={() => setRetryCount((c) => c + 1)}
+        />
       );
     }
 
-    if (activeQuery.trim().length >= 2 && results.length === 0) {
+    if (hasQuery) {
       return (
-        <View style={styles.stateBox}>
-          <Ionicons name="search-outline" size={44} color={theme.colors.textLight} />
-          <Text style={styles.stateTitle}>Sonuç bulunamadı</Text>
-          <Text style={styles.stateSubtitle}>
-            Farklı bir anahtar kelime dene veya "Tüm Diller" seçeneğine geç.
-          </Text>
-          {language === 'tr' && (
-            <TouchableOpacity
-              style={styles.retryButton}
-              onPress={() => setLanguage('all')}
-            >
-              <Text style={styles.retryButtonText}>Tüm Dillerde Ara</Text>
-            </TouchableOpacity>
-          )}
-        </View>
+        <StateMessage
+          icon="search-outline"
+          title="Sonuç bulunamadı"
+          message="Farklı bir anahtar kelime deneyebilirsin."
+          buttonText={language === 'tr' ? 'Tüm Dillerde Ara' : undefined}
+          onButtonPress={() => setLanguage('all')}
+        />
       );
     }
 
-    // Arama boşken hızlı kategorileri göster
     return (
-      <View style={styles.discoverContainer}>
-        <Text style={styles.sectionTitle}>Kategorilere Göre Keşfet</Text>
-        <Text style={styles.sectionSubtitle}>
+      <View style={styles.discover}>
+        <Text style={styles.discoverTitle}>Kategorilere Göre Keşfet</Text>
+        <Text style={styles.discoverSubtitle}>
           Kitap adı, yazar veya ISBN arayabilir ya da bir kategori seçebilirsin.
         </Text>
-
         <View style={styles.categoryGrid}>
-          {QUICK_CATEGORIES.map((cat) => (
+          {CATEGORIES.map((category) => (
             <TouchableOpacity
-              key={cat.subject}
+              key={category.subject}
               style={styles.categoryCard}
-              onPress={() => handleCategoryPress(cat.subject)}
+              onPress={() => handleCategoryPress(category.subject)}
             >
-              <Ionicons name={cat.icon} size={24} color={theme.colors.primary} />
-              <Text style={styles.categoryLabel}>{cat.label}</Text>
+              <Ionicons name={category.icon} size={24} color={theme.colors.primary} />
+              <Text style={styles.categoryLabel}>{category.label}</Text>
             </TouchableOpacity>
           ))}
         </View>
@@ -224,32 +205,17 @@ export default function SearchScreen() {
     );
   };
 
-  const activeCategoryLabel = QUICK_CATEGORIES.find(
-    (c) => c.subject === selectedCategory
-  )?.label;
+  const placeholder = SEARCH_MODES.find((mode) => mode.key === searchMode)?.placeholder;
+  const categoryLabel = CATEGORIES.find((c) => c.subject === selectedCategory)?.label;
 
   return (
     <View style={styles.container}>
-      {/* Arama Kutusu */}
-      <View style={styles.searchBarContainer}>
+      <View style={styles.searchBar}>
         <View style={styles.searchInputWrapper}>
-          <Ionicons
-            name="search"
-            size={20}
-            color={theme.colors.textLight}
-            style={{ marginRight: theme.spacing.m }}
-          />
+          <Ionicons name="search" size={20} color={theme.colors.textLight} />
           <TextInput
             style={styles.searchInput}
-            placeholder={
-              searchMode === 'title'
-                ? 'Kitap adı ara (örn: Suç ve Ceza)...'
-                : searchMode === 'author'
-                ? 'Yazar adı ara (örn: Sabahattin Ali)...'
-                : searchMode === 'isbn'
-                ? 'ISBN numarası gir...'
-                : 'Kitap, yazar veya ISBN ara...'
-            }
+            placeholder={placeholder}
             placeholderTextColor={theme.colors.textLight}
             value={query}
             onChangeText={handleQueryChange}
@@ -257,121 +223,61 @@ export default function SearchScreen() {
             autoCorrect={false}
             returnKeyType="search"
           />
-          {(query.length > 0 || selectedCategory) && (
-            <TouchableOpacity onPress={handleClearSearch} hitSlop={8}>
+          {query.length > 0 && (
+            <TouchableOpacity
+              onPress={handleClear}
+              hitSlop={8}
+              accessibilityLabel="Aramayı temizle"
+            >
               <Ionicons name="close-circle" size={20} color={theme.colors.textLight} />
             </TouchableOpacity>
           )}
         </View>
       </View>
 
-      {/* Arama Modu ve Dil Filtre Şeridi */}
-      <View style={styles.filterBarWrapper}>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={styles.filterBar}
-          contentContainerStyle={styles.filterBarContent}
-        >
-          {/* Dil Toggle Çipi */}
-          <TouchableOpacity
-            style={styles.langChip}
-            onPress={() => setLanguage((prev) => (prev === 'tr' ? 'all' : 'tr'))}
-          >
-            <Ionicons
-              name="globe-outline"
-              size={14}
-              color={theme.colors.primary}
-              style={{ marginRight: 4 }}
-            />
-            <Text style={styles.langChipText}>
-              {language === 'tr' ? 'Türkçe' : 'Tüm Diller'}
-            </Text>
-          </TouchableOpacity>
+      <FilterBar>
+        <FilterChip
+          icon="globe-outline"
+          label={language === 'tr' ? 'Türkçe' : 'Tüm Diller'}
+          onPress={() => setLanguage((prev) => (prev === 'tr' ? 'all' : 'tr'))}
+        />
+        {SEARCH_MODES.map(({ key, label }) => (
+          <FilterChip
+            key={key}
+            label={label}
+            selected={!selectedCategory && searchMode === key}
+            onPress={() => {
+              setSelectedCategory(null);
+              setSearchMode(key);
+            }}
+          />
+        ))}
+      </FilterBar>
 
-          <View style={styles.filterDivider} />
-
-          {/* Arama Modu Çipleri */}
-          {SEARCH_MODES.map((mode) => {
-            const isSelected = !selectedCategory && searchMode === mode.key;
-            return (
-              <TouchableOpacity
-                key={mode.key}
-                style={[styles.filterChip, isSelected && styles.filterChipActive]}
-                onPress={() => {
-                  setSelectedCategory(null);
-                  setSearchMode(mode.key);
-                }}
-              >
-                <Text
-                  style={[
-                    styles.filterChipText,
-                    isSelected && styles.filterChipTextActive,
-                  ]}
-                >
-                  {mode.label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
-      </View>
-
-      {/* Seçili Kategori Bandı */}
-      {activeCategoryLabel && (
-        <View style={styles.activeCategoryBanner}>
-          <Text style={styles.activeCategoryText}>
-            Kategori: <Text style={{ fontWeight: 'bold' }}>{activeCategoryLabel}</Text>
-          </Text>
-          <TouchableOpacity onPress={handleClearSearch}>
-            <Text style={styles.clearCategoryText}>Temizle</Text>
+      {categoryLabel && (
+        <View style={styles.categoryBanner}>
+          <Text style={styles.categoryLabel}>Kategori: {categoryLabel}</Text>
+          <TouchableOpacity onPress={handleClear}>
+            <Text style={styles.clearText}>Temizle</Text>
           </TouchableOpacity>
         </View>
       )}
 
-      {/* Sonuç Listesi */}
       {loading ? (
-        <ActivityIndicator
-          size="large"
-          color={theme.colors.primary}
-          style={styles.loader}
-        />
+        <ActivityIndicator style={styles.loader} size="large" color={theme.colors.primary} />
       ) : (
         <FlatList
           data={results}
-          keyExtractor={(item, index) => `${item.id}-${index}`}
-          renderItem={({ item }) => (
-            <BookListItem
-              book={item}
-              onPress={() => {
-                Keyboard.dismiss();
-                router.push({
-                  pathname: `/book/${item.id}`,
-                  params: {
-                    title: item.title,
-                    authors: item.authors
-                      ? item.authors.join(', ')
-                      : 'Bilinmeyen Yazar',
-                    thumbnail: item.thumbnail || '',
-                  },
-                });
-              }}
-            />
-          )}
-          contentContainerStyle={
-            results.length === 0 ? styles.emptyListContainer : styles.listContainer
-          }
+          keyExtractor={(item) => item.id}
+          renderItem={({ item }) => <BookListItem book={item} onPress={() => openBook(item)} />}
+          contentContainerStyle={styles.list}
           ListEmptyComponent={renderEmpty}
           onEndReached={loadMoreBooks}
           onEndReachedThreshold={0.5}
           keyboardShouldPersistTaps="handled"
           ListFooterComponent={
             loadingMore ? (
-              <ActivityIndicator
-                size="small"
-                color={theme.colors.primary}
-                style={{ marginVertical: 20 }}
-              />
+              <ActivityIndicator style={styles.footerLoader} color={theme.colors.primary} />
             ) : undefined
           }
         />
@@ -381,15 +287,11 @@ export default function SearchScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: theme.colors.background,
-  },
-  searchBarContainer: {
+  container: { flex: 1, backgroundColor: theme.colors.background },
+  searchBar: {
     backgroundColor: theme.colors.surface,
     paddingHorizontal: theme.spacing.l,
     paddingTop: theme.spacing.m,
-    paddingBottom: theme.spacing.m,
   },
   searchInputWrapper: {
     width: '100%',
@@ -397,6 +299,7 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',
+    gap: theme.spacing.m,
     height: 48,
     backgroundColor: theme.colors.background,
     borderRadius: theme.borderRadius.s,
@@ -404,167 +307,50 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: theme.colors.border,
   },
-  searchInput: {
-    flex: 1,
-    fontSize: theme.typography.body,
-    color: theme.colors.text,
-  },
-  filterBarWrapper: {
-    backgroundColor: theme.colors.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: theme.colors.border,
-  },
-  filterBar: {
-    width: '100%',
-    maxWidth: 720,
-    alignSelf: 'center',
-  },
-  filterBarContent: {
-    paddingHorizontal: theme.spacing.l,
-    paddingBottom: theme.spacing.m,
-    alignItems: 'center',
-    gap: theme.spacing.m,
-  },
-  langChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: theme.spacing.m,
-    paddingVertical: 6,
-    borderRadius: theme.borderRadius.round,
-    backgroundColor: theme.colors.background,
-    borderWidth: 1,
-    borderColor: theme.colors.primary,
-  },
-  langChipText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: theme.colors.primary,
-  },
-  filterDivider: {
-    width: 1,
-    height: 20,
-    backgroundColor: theme.colors.border,
-  },
-  filterChip: {
-    paddingHorizontal: theme.spacing.l,
-    paddingVertical: 6,
-    borderRadius: theme.borderRadius.round,
-    backgroundColor: theme.colors.background,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-  },
-  filterChipActive: {
-    backgroundColor: theme.colors.primary,
-    borderColor: theme.colors.primary,
-  },
-  filterChipText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: theme.colors.textLight,
-  },
-  filterChipTextActive: {
-    color: '#FFF',
-  },
-  activeCategoryBanner: {
+  searchInput: { flex: 1, fontSize: theme.typography.body, color: theme.colors.text },
+  categoryBanner: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: theme.spacing.l,
-    paddingVertical: theme.spacing.m,
-    backgroundColor: theme.colors.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: theme.colors.border,
-  },
-  activeCategoryText: {
-    fontSize: theme.typography.body,
-    color: theme.colors.text,
-  },
-  clearCategoryText: {
-    fontSize: 13,
-    fontWeight: 'bold',
-    color: theme.colors.primary,
-  },
-  loader: {
-    marginTop: 48,
-  },
-  listContainer: {
     width: '100%',
     maxWidth: 720,
     alignSelf: 'center',
-    paddingBottom: 24,
+    paddingHorizontal: theme.spacing.l,
+    paddingVertical: theme.spacing.m,
   },
-  emptyListContainer: {
+  clearText: { fontSize: 13, fontWeight: 'bold', color: theme.colors.primary },
+  loader: { flex: 1 },
+  footerLoader: { marginVertical: theme.spacing.l },
+  list: {
     flexGrow: 1,
     width: '100%',
     maxWidth: 720,
     alignSelf: 'center',
+    paddingBottom: theme.spacing.xl,
   },
-  discoverContainer: {
-    padding: theme.spacing.l,
-  },
-  sectionTitle: {
+  discover: { padding: theme.spacing.l },
+  discoverTitle: {
     fontSize: theme.typography.h2,
     fontWeight: 'bold',
     color: theme.colors.text,
     marginBottom: theme.spacing.s,
   },
-  sectionSubtitle: {
+  discoverSubtitle: {
     fontSize: theme.typography.body,
     color: theme.colors.textLight,
     marginBottom: theme.spacing.xl,
     lineHeight: 21,
   },
-  categoryGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: theme.spacing.m,
-  },
+  categoryGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.m },
   categoryCard: {
     width: '48%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing.m,
     backgroundColor: theme.colors.surface,
     borderRadius: theme.borderRadius.m,
     padding: theme.spacing.l,
     borderWidth: 1,
     borderColor: theme.colors.border,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: theme.spacing.m,
   },
-  categoryLabel: {
-    fontSize: theme.typography.body,
-    fontWeight: '600',
-    color: theme.colors.text,
-  },
-  stateBox: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: theme.spacing.xl,
-  },
-  stateTitle: {
-    fontSize: theme.typography.h2,
-    fontWeight: 'bold',
-    color: theme.colors.text,
-    marginTop: theme.spacing.m,
-    marginBottom: theme.spacing.s,
-    textAlign: 'center',
-  },
-  stateSubtitle: {
-    fontSize: theme.typography.body,
-    color: theme.colors.textLight,
-    textAlign: 'center',
-    lineHeight: 22,
-    marginBottom: theme.spacing.xl,
-  },
-  retryButton: {
-    backgroundColor: theme.colors.primary,
-    paddingVertical: theme.spacing.m,
-    paddingHorizontal: theme.spacing.xl,
-    borderRadius: theme.borderRadius.s,
-  },
-  retryButtonText: {
-    color: '#FFF',
-    fontSize: theme.typography.body,
-    fontWeight: 'bold',
-  },
+  categoryLabel: { fontSize: theme.typography.body, fontWeight: '600', color: theme.colors.text },
 });

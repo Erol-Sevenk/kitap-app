@@ -1,190 +1,144 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  View,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
   ActivityIndicator,
   ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import {
-  collection,
-  deleteDoc,
-  doc,
-  getDoc,
-  onSnapshot,
-  query,
-  serverTimestamp,
-  setDoc,
-  where,
-} from 'firebase/firestore';
+import { deleteDoc, doc, getDoc, serverTimestamp, setDoc, where } from 'firebase/firestore';
 import { db } from '../../../firebaseConfig';
+import { BookDetail, getBookById } from '../../api/googleBooks';
+import { listenReviews, toMillis } from '../../api/reviews';
 import { useAuth } from '../../context/AuthContext';
-import { getBookById, BookDetail } from '../../api/googleBooks';
 import { ReadingStatus } from '../../types/readingList';
 import { Review } from '../../types/review';
-import ReviewCard from '../../components/ReviewCard';
 import BookCover from '../../components/BookCover';
-import { confirmAction, showMessage } from '../../utils/dialogs';
+import ReviewCard from '../../components/ReviewCard';
+import StateMessage from '../../components/StateMessage';
+import { showMessage } from '../../utils/dialogs';
 import { theme } from '../../theme';
 
-const STATUS_OPTIONS: {
-  key: ReadingStatus;
-  label: string;
-  icon: keyof typeof Ionicons.glyphMap;
-}[] = [
+type IconName = keyof typeof Ionicons.glyphMap;
+
+const STATUS_OPTIONS: { key: ReadingStatus; label: string; icon: IconName }[] = [
   { key: 'want_to_read', label: 'Okunacak', icon: 'bookmark-outline' },
   { key: 'reading', label: 'Okunuyor', icon: 'book-outline' },
   { key: 'completed', label: 'Okundu', icon: 'checkmark-circle-outline' },
 ];
 
+const SHORT_DESCRIPTION_LENGTH = 220;
+
 export default function BookDetailScreen() {
   const router = useRouter();
   const { user } = useAuth();
-  const { id, title, authors, thumbnail } = useLocalSearchParams();
+  // Başlık, yazar ve kapak önceki ekrandan gelir; Google Books yanıtı beklenirken gösterilir
+  const params = useLocalSearchParams<{
+    id: string;
+    title?: string;
+    authors?: string;
+    thumbnail?: string;
+  }>();
+  const bookId = params.id;
 
-  const bookId = Array.isArray(id) ? id[0] : id;
-  const paramTitle = (Array.isArray(title) ? title[0] : title) || 'İsimsiz Kitap';
-  const paramAuthors =
-    (Array.isArray(authors) ? authors[0] : authors) || 'Bilinmeyen Yazar';
-  const paramThumbnail = Array.isArray(thumbnail) ? thumbnail[0] : thumbnail;
-
-  // Kitap detay state'leri
   const [bookDetail, setBookDetail] = useState<BookDetail | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(true);
-  const [detailError, setDetailError] = useState(false);
   const [expandDescription, setExpandDescription] = useState(false);
 
-  // Okuma listesi state'leri
   const [currentStatus, setCurrentStatus] = useState<ReadingStatus | null>(null);
   const [loadingStatus, setLoadingStatus] = useState(true);
   const [savingStatus, setSavingStatus] = useState(false);
 
-  // Kitaba ait topluluk incelemeleri
-  const [bookReviews, setBookReviews] = useState<Review[]>([]);
+  const [reviews, setReviews] = useState<Review[]>([]);
   const [loadingReviews, setLoadingReviews] = useState(true);
   const [reviewsError, setReviewsError] = useState(false);
-  const [reviewsRetry, setReviewsRetry] = useState(0);
+  const [retryCount, setRetryCount] = useState(0);
 
-  const displayTitle = bookDetail?.title || paramTitle;
-  const displayAuthors = bookDetail?.authors?.join(', ') || paramAuthors;
-  const displayThumbnail = bookDetail?.thumbnail || paramThumbnail;
-
-  // 1. Google Books'tan tam kitap bilgisini çek
+  // 1. Google Books'tan kitap bilgisini çek
   useEffect(() => {
-    if (!bookId) return;
     const controller = new AbortController();
 
-    const fetchDetail = async () => {
-      setLoadingDetail(true);
-      setDetailError(false);
-      try {
-        const data = await getBookById(bookId, controller.signal);
-        if (!controller.signal.aborted) {
-          setBookDetail(data);
-        }
-      } catch (err: any) {
-        if (err.name !== 'AbortError') {
-          setDetailError(true);
-        }
-      } finally {
-        if (!controller.signal.aborted) {
-          setLoadingDetail(false);
-        }
-      }
-    };
+    getBookById(bookId, controller.signal)
+      .then(setBookDetail)
+      .catch((error) => {
+        if (!controller.signal.aborted) console.error('Kitap detayı çekilirken hata:', error);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoadingDetail(false);
+      });
 
-    fetchDetail();
     return () => controller.abort();
   }, [bookId]);
 
-  // 2. Kullanıcının bu kitap için okuma durumunu çek
+  // 2. Kitabın kullanıcının okuma listesindeki durumunu çek
   useEffect(() => {
-    const fetchReadingStatus = async () => {
-      if (!user || !bookId) {
-        setLoadingStatus(false);
-        return;
-      }
+    if (!user) return;
 
-      try {
-        const docRef = doc(db, 'users', user.uid, 'readingList', bookId);
-        const docSnap = await getDoc(docRef);
-        setCurrentStatus(
-          docSnap.exists() ? (docSnap.data().status as ReadingStatus) : null
-        );
-      } catch (error) {
-        console.error('Okuma durumu çekilirken hata:', error);
-      } finally {
-        setLoadingStatus(false);
-      }
-    };
-
-    fetchReadingStatus();
+    getDoc(doc(db, 'users', user.uid, 'readingList', bookId))
+      .then((docSnap) => setCurrentStatus(docSnap.data()?.status ?? null))
+      .catch((error) => console.error('Okuma durumu çekilirken hata:', error))
+      .finally(() => setLoadingStatus(false));
   }, [user, bookId]);
 
-  // 3. Bu kitaba yazılan tüm incelemeleri Firestore'dan canlı dinle
-  useEffect(() => {
-    if (!bookId) {
-      setLoadingReviews(false);
-      return;
-    }
+  // 3. Kitabın incelemelerini canlı dinle
+  useEffect(
+    () =>
+      listenReviews(
+        where('bookId', '==', bookId),
+        (data) => {
+          // Sıralama burada yapılır, böylece Firestore'da bileşik indeks gerekmez
+          data.sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
+          setReviews(data);
+          setReviewsError(false);
+          setLoadingReviews(false);
+        },
+        () => {
+          setReviewsError(true);
+          setLoadingReviews(false);
+        },
+      ),
+    [bookId, retryCount],
+  );
 
-    setReviewsError(false);
-    const q = query(collection(db, 'reviews'), where('bookId', '==', bookId));
+  const title = bookDetail?.title || params.title || 'İsimsiz Kitap';
+  const authors = bookDetail?.authors.join(', ') || params.authors || 'Yazar Bilinmiyor';
+  const thumbnail = bookDetail?.thumbnail || params.thumbnail;
 
-    const unsubscribe = onSnapshot(
-      q,
-      (snapshot) => {
-        const fetched: Review[] = snapshot.docs.map((docSnap) => ({
-          id: docSnap.id,
-          ...(docSnap.data() as Omit<Review, 'id'>),
-        }));
+  const totalRating = reviews.reduce((sum, review) => sum + review.rating, 0);
+  const averageRating = reviews.length > 0 ? (totalRating / reviews.length).toFixed(1) : null;
+  const hasMyReview = reviews.some((review) => review.userId === user?.uid);
 
-        // En yeniden eskiye sırala (composite index gerektirmeden)
-        fetched.sort((a, b) => {
-          const timeA = a.createdAt?.toMillis ? a.createdAt.toMillis() : Date.now();
-          const timeB = b.createdAt?.toMillis ? b.createdAt.toMillis() : Date.now();
-          return timeB - timeA;
-        });
+  const description = bookDetail?.description ?? '';
+  const isLongDescription = description.length > SHORT_DESCRIPTION_LENGTH;
 
-        setBookReviews(fetched);
-        setLoadingReviews(false);
-      },
-      (error) => {
-        console.error('Kitap incelemeleri çekilirken hata:', error);
-        setReviewsError(true);
-        setLoadingReviews(false);
-      }
-    );
-
-    return () => unsubscribe();
-  }, [bookId, reviewsRetry]);
-
-  // Ortalama yıldız puanını hesapla
-  const averageRating = useMemo(() => {
-    if (bookReviews.length === 0) return null;
-    const sum = bookReviews.reduce((acc, item) => acc + (item.rating || 0), 0);
-    return (sum / bookReviews.length).toFixed(1);
-  }, [bookReviews]);
+  const metaItems: { icon: IconName; text?: string }[] = [
+    { icon: 'calendar-outline', text: bookDetail?.publishedDate },
+    {
+      icon: 'document-text-outline',
+      text: bookDetail?.pageCount ? `${bookDetail.pageCount} sayfa` : undefined,
+    },
+    { icon: 'business-outline', text: bookDetail?.publisher },
+  ];
 
   const handleStatusPress = async (status: ReadingStatus) => {
-    if (!user || !bookId || savingStatus) return;
+    if (!user) return;
 
     setSavingStatus(true);
     const docRef = doc(db, 'users', user.uid, 'readingList', bookId);
-
     try {
       if (currentStatus === status) {
+        // Seçili duruma tekrar basmak kitabı listeden çıkarır
         await deleteDoc(docRef);
         setCurrentStatus(null);
       } else {
         await setDoc(docRef, {
           bookId,
-          title: displayTitle,
-          authors: displayAuthors,
-          thumbnail: displayThumbnail || null,
+          title,
+          authors,
+          thumbnail: thumbnail || null,
           status,
           updatedAt: serverTimestamp(),
         });
@@ -198,138 +152,79 @@ export default function BookDetailScreen() {
     }
   };
 
-  const handleDeleteReview = (reviewId: string) => {
-    const performDelete = async () => {
-      try {
-        await deleteDoc(doc(db, 'reviews', reviewId));
-      } catch (error) {
-        console.error('Silme hatası:', error);
-        showMessage('Hata', 'İnceleme silinirken bir sorun oluştu.');
-      }
-    };
-
-    confirmAction({
-      title: 'İncelemeyi Sil',
-      message: 'Bu incelemeyi silmek istediğine emin misin?',
-      confirmText: 'Sil',
-      onConfirm: performDelete,
+  const openReviewForm = () =>
+    router.push({
+      pathname: '/write-review',
+      params: { id: bookId, title, authors, thumbnail: thumbnail ?? '' },
     });
-  };
 
-  const descriptionText = bookDetail?.description || '';
-  const isLongDescription = descriptionText.length > 220;
+  const handleRetry = () => {
+    setLoadingReviews(true);
+    setRetryCount((c) => c + 1);
+  };
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.container}>
-      {/* Başlıktaki geri oku yalnızca geçmiş varken çıkar; sayfa doğrudan açıldıysa bu gösterilir */}
+      {/* Üst başlıktaki geri oku yalnızca geçmiş varken çıkar; sayfa doğrudan açıldıysa bu gösterilir */}
       {!router.canGoBack() && (
-        <View style={styles.topBar}>
-          <TouchableOpacity
-            style={styles.backIconBtn}
-            onPress={() => router.replace('/(tabs)')}
-          >
-            <Ionicons name="arrow-back" size={22} color={theme.colors.text} />
-            <Text style={styles.backIconText}>Ana Sayfa</Text>
-          </TouchableOpacity>
-        </View>
+        <TouchableOpacity style={styles.homeButton} onPress={() => router.replace('/(tabs)')}>
+          <Ionicons name="arrow-back" size={22} color={theme.colors.text} />
+          <Text style={styles.homeButtonText}>Ana Sayfa</Text>
+        </TouchableOpacity>
       )}
 
-      {/* Kapak, Başlık ve Meta Bilgiler */}
-      <View style={styles.heroSection}>
-        <View style={styles.coverWrapper}>
-          <BookCover uri={displayThumbnail} width={130} />
-        </View>
+      {/* Kapak, başlık, puan ve künye */}
+      <View style={styles.hero}>
+        <BookCover uri={thumbnail} width={130} />
+        <Text style={styles.title}>{title}</Text>
+        <Text style={styles.author}>{authors}</Text>
 
-        <Text style={styles.title}>{displayTitle}</Text>
-        <Text style={styles.author}>{displayAuthors}</Text>
-
-        {/* Ortalama Puan Özeti */}
-        <View style={styles.ratingSummary}>
+        <View style={styles.rating}>
           <Ionicons
             name="star"
             size={18}
-            color={averageRating ? '#FFD700' : theme.colors.border}
+            color={averageRating ? theme.colors.star : theme.colors.border}
           />
-          <Text style={styles.ratingSummaryText}>
+          <Text style={styles.ratingText}>
             {averageRating
-              ? `${averageRating} / 5 • ${bookReviews.length} inceleme`
+              ? `${averageRating} / 5 • ${reviews.length} inceleme`
               : 'Henüz puanlanmamış'}
           </Text>
         </View>
 
-        {/* Sayfa Sayısı / Yıl / Yayınevi Rozetleri */}
-        {(bookDetail?.publishedDate ||
-          bookDetail?.pageCount ||
-          bookDetail?.publisher) && (
-          <View style={styles.metaRow}>
-            {bookDetail.publishedDate && (
-              <View style={styles.metaChip}>
-                <Ionicons
-                  name="calendar-outline"
-                  size={14}
-                  color={theme.colors.textLight}
-                />
-                <Text style={styles.metaChipText}>{bookDetail.publishedDate}</Text>
-              </View>
-            )}
-            {bookDetail.pageCount ? (
-              <View style={styles.metaChip}>
-                <Ionicons
-                  name="document-text-outline"
-                  size={14}
-                  color={theme.colors.textLight}
-                />
-                <Text style={styles.metaChipText}>{bookDetail.pageCount} sayfa</Text>
-              </View>
-            ) : null}
-            {bookDetail.publisher && (
-              <View style={styles.metaChip}>
-                <Ionicons
-                  name="business-outline"
-                  size={14}
-                  color={theme.colors.textLight}
-                />
-                <Text style={styles.metaChipText} numberOfLines={1}>
-                  {bookDetail.publisher}
+        <View style={styles.metaRow}>
+          {metaItems.map(({ icon, text }) =>
+            text ? (
+              <View key={icon} style={styles.metaChip}>
+                <Ionicons name={icon} size={14} color={theme.colors.textLight} />
+                <Text style={styles.metaText} numberOfLines={1}>
+                  {text}
                 </Text>
               </View>
-            )}
-          </View>
-        )}
+            ) : null,
+          )}
+        </View>
       </View>
 
-      {/* Okuma Listesi Durum Seçici */}
-      <View style={styles.cardSection}>
-        <Text style={styles.sectionLabel}>Okuma Listem</Text>
+      {/* Okuma listesi durumu */}
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>Okuma Listem</Text>
         {loadingStatus ? (
           <ActivityIndicator size="small" color={theme.colors.primary} />
         ) : (
           <View style={styles.statusRow}>
-            {STATUS_OPTIONS.map((option) => {
-              const isSelected = currentStatus === option.key;
+            {STATUS_OPTIONS.map(({ key, label, icon }) => {
+              const isSelected = currentStatus === key;
               return (
                 <TouchableOpacity
-                  key={option.key}
-                  style={[
-                    styles.statusChip,
-                    isSelected && styles.statusChipActive,
-                  ]}
-                  onPress={() => handleStatusPress(option.key)}
+                  key={key}
+                  style={[styles.statusChip, isSelected && styles.statusChipActive]}
+                  onPress={() => handleStatusPress(key)}
                   disabled={savingStatus}
                 >
-                  <Ionicons
-                    name={option.icon}
-                    size={16}
-                    color={isSelected ? '#FFF' : theme.colors.text}
-                    style={{ marginRight: 6 }}
-                  />
-                  <Text
-                    style={[
-                      styles.statusChipText,
-                      isSelected && styles.statusChipTextActive,
-                    ]}
-                  >
-                    {option.label}
+                  <Ionicons name={icon} size={16} color={isSelected ? '#FFF' : theme.colors.text} />
+                  <Text style={[styles.statusText, isSelected && styles.statusTextActive]}>
+                    {label}
                   </Text>
                 </TouchableOpacity>
               );
@@ -343,53 +238,32 @@ export default function BookDetailScreen() {
         )}
       </View>
 
-      {/* İnceleme Yaz Butonu */}
-      <TouchableOpacity
-        style={styles.reviewButton}
-        onPress={() =>
-          router.push({
-            pathname: '/write-review',
-            params: {
-              id: bookId,
-              title: displayTitle,
-              authors: displayAuthors,
-              thumbnail: displayThumbnail || '',
-            },
-          })
-        }
-      >
-        <Ionicons
-          name="create-outline"
-          size={18}
-          color="#FFF"
-          style={{ marginRight: 8 }}
-        />
-        <Text style={styles.reviewButtonText}>Bu Kitabı İncele</Text>
+      <TouchableOpacity style={styles.reviewButton} onPress={openReviewForm}>
+        <Ionicons name="create-outline" size={18} color="#FFF" />
+        <Text style={styles.reviewButtonText}>
+          {hasMyReview ? 'İncelemeni Düzenle' : 'Bu Kitabı İncele'}
+        </Text>
       </TouchableOpacity>
 
-      {/* Kitap Hakkında / Özet */}
-      <View style={styles.cardSection}>
-        <Text style={styles.sectionLabel}>Kitap Hakkında</Text>
+      {/* Özet */}
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>Kitap Hakkında</Text>
         {loadingDetail ? (
           <ActivityIndicator size="small" color={theme.colors.primary} />
-        ) : detailError ? (
-          <Text style={styles.mutedText}>
-            Kitap özeti şu an yüklenemedi, ancak inceleme yazabilir ve listene
-            ekleyebilirsin.
+        ) : !bookDetail ? (
+          <Text style={styles.description}>
+            Kitap özeti şu an yüklenemedi, ancak inceleme yazabilir ve listene ekleyebilirsin.
           </Text>
         ) : (
           <>
-            <Text style={styles.descriptionText}>
+            <Text style={styles.description}>
               {isLongDescription && !expandDescription
-                ? `${descriptionText.slice(0, 220)}...`
-                : descriptionText}
+                ? `${description.slice(0, SHORT_DESCRIPTION_LENGTH)}...`
+                : description}
             </Text>
             {isLongDescription && (
-              <TouchableOpacity
-                style={styles.expandButton}
-                onPress={() => setExpandDescription((prev) => !prev)}
-              >
-                <Text style={styles.expandButtonText}>
+              <TouchableOpacity onPress={() => setExpandDescription((prev) => !prev)}>
+                <Text style={styles.expandText}>
                   {expandDescription ? 'Daha az göster' : 'Devamını oku'}
                 </Text>
               </TouchableOpacity>
@@ -398,63 +272,34 @@ export default function BookDetailScreen() {
         )}
       </View>
 
-      {/* Topluluk İncelemeleri */}
-      <View style={styles.reviewsSection}>
-        <Text style={styles.reviewsHeading}>
-          Topluluk İncelemeleri ({bookReviews.length})
-        </Text>
-
-        {loadingReviews ? (
-          <ActivityIndicator
-            size="small"
-            color={theme.colors.primary}
-            style={{ marginVertical: theme.spacing.l }}
-          />
-        ) : reviewsError ? (
-          <View style={styles.emptyReviewsBox}>
-            <Ionicons name="cloud-offline-outline" size={30} color={theme.colors.error} />
-            <Text style={styles.emptyReviewsText}>İncelemeler yüklenemedi.</Text>
-            <TouchableOpacity
-              style={styles.expandButtonCentered}
-              onPress={() => {
-                setLoadingReviews(true);
-                setReviewsRetry((c) => c + 1);
-              }}
-            >
-              <Text style={styles.expandButtonText}>Tekrar Dene</Text>
-            </TouchableOpacity>
-          </View>
-        ) : bookReviews.length === 0 ? (
-          <View style={styles.emptyReviewsBox}>
-            <Ionicons
-              name="chatbubble-ellipses-outline"
-              size={30}
-              color={theme.colors.textLight}
-            />
-            <Text style={styles.emptyReviewsText}>
-              Bu kitap için henüz inceleme yapılmamış. İlk incelemeyi sen yaz!
-            </Text>
-          </View>
-        ) : (
-          bookReviews.map((review) => (
-            <ReviewCard
-              key={review.id}
-              review={review}
-              isOwner={user?.uid === review.userId}
-              onBookPress={() => {}}
-              onDeletePress={() => handleDeleteReview(review.id)}
-            />
-          ))
-        )}
-      </View>
+      {/* Topluluk incelemeleri */}
+      <Text style={styles.reviewsHeading}>Topluluk İncelemeleri ({reviews.length})</Text>
+      {loadingReviews ? (
+        <ActivityIndicator size="small" color={theme.colors.primary} />
+      ) : reviewsError ? (
+        <StateMessage
+          isError
+          icon="cloud-offline-outline"
+          title="Bağlantı Sorunu"
+          message="İncelemeler yüklenemedi."
+          buttonText="Tekrar Dene"
+          onButtonPress={handleRetry}
+        />
+      ) : reviews.length === 0 ? (
+        <StateMessage
+          icon="chatbubble-ellipses-outline"
+          title="Henüz inceleme yok"
+          message="Bu kitap için ilk incelemeyi sen yaz!"
+        />
+      ) : (
+        reviews.map((review) => <ReviewCard key={review.id} review={review} linkToBook={false} />)
+      )}
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    backgroundColor: theme.colors.background,
-  },
+  screen: { backgroundColor: theme.colors.background },
   container: {
     flexGrow: 1,
     width: '100%',
@@ -463,60 +308,43 @@ const styles = StyleSheet.create({
     padding: theme.spacing.l,
     paddingBottom: 40,
   },
-  topBar: {
+  homeButton: {
     flexDirection: 'row',
     alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: theme.spacing.m,
     marginBottom: theme.spacing.m,
   },
-  backIconBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: theme.spacing.s,
-    paddingRight: theme.spacing.m,
-  },
-  backIconText: {
-    marginLeft: 6,
+  homeButtonText: {
     fontSize: theme.typography.body,
     fontWeight: '600',
     color: theme.colors.text,
   },
-  heroSection: {
-    alignItems: 'center',
-    marginBottom: theme.spacing.l,
-  },
-  coverWrapper: {
-    marginBottom: theme.spacing.l,
-  },
+  hero: { alignItems: 'center', gap: theme.spacing.m, marginBottom: theme.spacing.l },
   title: {
     fontSize: theme.typography.h2,
     fontWeight: 'bold',
     textAlign: 'center',
-    marginBottom: theme.spacing.s,
+    marginTop: theme.spacing.m,
     color: theme.colors.text,
   },
   author: {
     fontSize: theme.typography.body,
     color: theme.colors.textLight,
     textAlign: 'center',
-    marginBottom: theme.spacing.m,
   },
-  ratingSummary: {
+  rating: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 6,
     backgroundColor: theme.colors.surface,
     paddingHorizontal: theme.spacing.l,
     paddingVertical: 6,
     borderRadius: theme.borderRadius.round,
     borderWidth: 1,
     borderColor: theme.colors.border,
-    marginBottom: theme.spacing.m,
   },
-  ratingSummaryText: {
-    marginLeft: 6,
-    fontSize: 13,
-    fontWeight: '600',
-    color: theme.colors.text,
-  },
+  ratingText: { fontSize: 13, fontWeight: '600', color: theme.colors.text },
   metaRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -526,21 +354,17 @@ const styles = StyleSheet.create({
   metaChip: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: theme.spacing.s,
+    maxWidth: 180,
     backgroundColor: theme.colors.surface,
     paddingHorizontal: theme.spacing.m,
-    paddingVertical: 4,
+    paddingVertical: theme.spacing.s,
     borderRadius: theme.borderRadius.s,
     borderWidth: 1,
     borderColor: theme.colors.border,
-    maxWidth: 180,
   },
-  metaChipText: {
-    marginLeft: 4,
-    fontSize: theme.typography.caption,
-    color: theme.colors.textLight,
-  },
-  cardSection: {
-    width: '100%',
+  metaText: { fontSize: theme.typography.caption, color: theme.colors.textLight },
+  card: {
     backgroundColor: theme.colors.surface,
     padding: theme.spacing.l,
     borderRadius: theme.borderRadius.m,
@@ -548,7 +372,7 @@ const styles = StyleSheet.create({
     borderColor: theme.colors.border,
     marginBottom: theme.spacing.l,
   },
-  sectionLabel: {
+  cardTitle: {
     fontSize: theme.typography.body,
     fontWeight: 'bold',
     color: theme.colors.text,
@@ -563,8 +387,8 @@ const styles = StyleSheet.create({
   statusChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: theme.spacing.m,
-    paddingVertical: theme.spacing.m,
+    gap: 6,
+    padding: theme.spacing.m,
     borderRadius: theme.borderRadius.round,
     backgroundColor: theme.colors.background,
     borderWidth: 1,
@@ -574,14 +398,8 @@ const styles = StyleSheet.create({
     backgroundColor: theme.colors.primary,
     borderColor: theme.colors.primary,
   },
-  statusChipText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: theme.colors.text,
-  },
-  statusChipTextActive: {
-    color: '#FFF',
-  },
+  statusText: { fontSize: 13, fontWeight: '600', color: theme.colors.text },
+  statusTextActive: { color: '#FFF' },
   helperText: {
     fontSize: theme.typography.caption,
     color: theme.colors.textLight,
@@ -592,62 +410,24 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
+    gap: theme.spacing.m,
     backgroundColor: theme.colors.primary,
     paddingVertical: theme.spacing.l,
     borderRadius: theme.borderRadius.s,
-    width: '100%',
     marginBottom: theme.spacing.l,
   },
-  reviewButtonText: {
-    color: '#FFF',
-    fontSize: theme.typography.body,
-    fontWeight: 'bold',
-  },
-  descriptionText: {
-    fontSize: theme.typography.body,
-    color: theme.colors.text,
-    lineHeight: 22,
-  },
-  mutedText: {
-    fontSize: theme.typography.body,
-    color: theme.colors.textLight,
-    lineHeight: 20,
-  },
-  expandButton: {
+  reviewButtonText: { color: '#FFF', fontSize: theme.typography.body, fontWeight: 'bold' },
+  description: { fontSize: theme.typography.body, color: theme.colors.text, lineHeight: 22 },
+  expandText: {
     marginTop: theme.spacing.m,
-    alignSelf: 'flex-start',
-  },
-  expandButtonCentered: {
-    marginTop: theme.spacing.m,
-  },
-  expandButtonText: {
-    fontSize: 14,
+    fontSize: theme.typography.body,
     fontWeight: 'bold',
     color: theme.colors.primary,
-  },
-  reviewsSection: {
-    width: '100%',
-    marginTop: theme.spacing.s,
   },
   reviewsHeading: {
     fontSize: theme.typography.h2,
     fontWeight: 'bold',
     color: theme.colors.text,
     marginBottom: theme.spacing.m,
-  },
-  emptyReviewsBox: {
-    backgroundColor: theme.colors.surface,
-    padding: theme.spacing.xl,
-    borderRadius: theme.borderRadius.m,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    alignItems: 'center',
-  },
-  emptyReviewsText: {
-    marginTop: theme.spacing.m,
-    fontSize: theme.typography.body,
-    color: theme.colors.textLight,
-    textAlign: 'center',
-    lineHeight: 22,
   },
 });

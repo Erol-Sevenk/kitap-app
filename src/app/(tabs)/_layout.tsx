@@ -1,28 +1,44 @@
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { theme } from '../../theme'; // Temamızı içeri alıyoruz
+import { theme } from '../../theme';
+
+const TABS: { name: string; title: string; icon: keyof typeof Ionicons.glyphMap }[] = [
+  { name: 'index', title: 'Ana Sayfa', icon: 'home' },
+  { name: 'search', title: 'Keşfet', icon: 'search' },
+  { name: 'profile', title: 'Profil', icon: 'person' },
+];
 
 export default function TabLayout() {
   return (
-    <Tabs screenOptions={{ 
-      tabBarActiveTintColor: theme.colors.primary, // Seçili ikon rengi (Senin lacivert)
-      tabBarInactiveTintColor: theme.colors.textLight, // Seçili olmayan ikon rengi
-      tabBarStyle: { backgroundColor: theme.colors.surface, borderTopColor: theme.colors.border }, // Alt bar arkaplanı
-      headerStyle: { backgroundColor: theme.colors.surface, borderBottomWidth: 1, borderBottomColor: theme.colors.border }, // Üst başlık arkaplanı
-      headerTintColor: theme.colors.text, // Üst başlık yazı rengi
-    }}>
-      <Tabs.Screen 
-        name="index" 
-        options={{ title: 'Ana Sayfa', tabBarIcon: ({ color }) => <Ionicons name="home" size={24} color={color as string} /> }} 
-      />
-      <Tabs.Screen 
-        name="search" 
-        options={{ title: 'Keşfet', tabBarIcon: ({ color }) => <Ionicons name="search" size={24} color={color as string} /> }} 
-      />
-      <Tabs.Screen 
-        name="profile" 
-        options={{ title: 'Profil', tabBarIcon: ({ color }) => <Ionicons name="person" size={24} color={color as string} /> }} 
-      />
+    <Tabs
+      screenOptions={{
+        tabBarActiveTintColor: theme.colors.primary,
+        tabBarInactiveTintColor: theme.colors.textLight,
+        tabBarStyle: {
+          backgroundColor: theme.colors.surface,
+          borderTopColor: theme.colors.border,
+        },
+        headerStyle: {
+          backgroundColor: theme.colors.surface,
+          borderBottomWidth: 1,
+          borderBottomColor: theme.colors.border,
+        },
+        headerTintColor: theme.colors.text,
+        sceneStyle: { backgroundColor: theme.colors.background },
+      }}
+    >
+      {TABS.map((tab) => (
+        <Tabs.Screen
+          key={tab.name}
+          name={tab.name}
+          options={{
+            title: tab.title,
+            tabBarIcon: ({ color }) => (
+              <Ionicons name={tab.icon} size={24} color={color as string} />
+            ),
+          }}
+        />
+      ))}
     </Tabs>
   );
 }

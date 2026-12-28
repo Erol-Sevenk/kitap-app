@@ -1,23 +1,30 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { confirmDeleteReview } from '../api/reviews';
+import { useAuth } from '../context/AuthContext';
 import { Review } from '../types/review';
 import BookCover from './BookCover';
 import { theme } from '../theme';
 
 interface ReviewCardProps {
   review: Review;
-  isOwner: boolean;
-  onBookPress: () => void;
-  onDeletePress?: () => void;
+  linkToBook?: boolean; // Kitap detay ekranında kendi sayfasına link vermemek için kapatılır
 }
 
-export default function ReviewCard({
-  review,
-  isOwner,
-  onBookPress,
-  onDeletePress,
-}: ReviewCardProps) {
+export default function ReviewCard({ review, linkToBook = true }: ReviewCardProps) {
+  const { user } = useAuth();
+  const router = useRouter();
+  const isOwner = user?.uid === review.userId;
+
+  const bookParams = {
+    id: review.bookId,
+    title: review.bookTitle,
+    authors: review.bookAuthors,
+    thumbnail: review.bookThumbnail ?? '',
+  };
+
   // Firestore Timestamp'ini okunabilir Türkçe tarihe çevirir
   const formattedDate = review.createdAt?.toDate
     ? review.createdAt.toDate().toLocaleDateString('tr-TR', {
@@ -31,7 +38,7 @@ export default function ReviewCard({
 
   return (
     <View style={styles.card}>
-      {/* Üst Kısım: Kullanıcı Adı, Tarih ve (Varsa) Silme Butonu */}
+      {/* Üst Kısım: Kullanıcı Adı, Tarih ve sahibiyse düzenle/sil butonları */}
       <View style={styles.header}>
         <View style={styles.userInfo}>
           <View style={styles.avatar}>
@@ -43,15 +50,38 @@ export default function ReviewCard({
           </View>
         </View>
 
-        {isOwner && onDeletePress && (
-          <TouchableOpacity onPress={onDeletePress} hitSlop={8}>
-            <Ionicons name="trash-outline" size={20} color={theme.colors.error} />
-          </TouchableOpacity>
+        {isOwner && (
+          <View style={styles.actions}>
+            <TouchableOpacity
+              onPress={() =>
+                router.push({
+                  pathname: '/write-review',
+                  params: { ...bookParams, reviewId: review.id },
+                })
+              }
+              hitSlop={8}
+              accessibilityLabel="İncelemeyi düzenle"
+            >
+              <Ionicons name="create-outline" size={20} color={theme.colors.primary} />
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => confirmDeleteReview(review.id)}
+              hitSlop={8}
+              accessibilityLabel="İncelemeyi sil"
+            >
+              <Ionicons name="trash-outline" size={20} color={theme.colors.error} />
+            </TouchableOpacity>
+          </View>
         )}
       </View>
 
       {/* Orta Kısım: Kitap Bilgisi ve Yıldızlar (Tıklanabilir) */}
-      <TouchableOpacity style={styles.bookContainer} onPress={onBookPress} activeOpacity={0.7}>
+      <TouchableOpacity
+        style={styles.bookContainer}
+        onPress={() => router.push({ pathname: '/book/[id]', params: bookParams })}
+        disabled={!linkToBook}
+        activeOpacity={0.7}
+      >
         <BookCover uri={review.bookThumbnail} />
 
         <View style={styles.bookInfo}>
@@ -69,7 +99,7 @@ export default function ReviewCard({
                 key={star}
                 name={star <= review.rating ? 'star' : 'star-outline'}
                 size={16}
-                color={star <= review.rating ? '#FFD700' : theme.colors.border}
+                color={star <= review.rating ? theme.colors.star : theme.colors.border}
                 style={{ marginRight: 2 }}
               />
             ))}
@@ -98,6 +128,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: theme.spacing.m,
   },
+  actions: { flexDirection: 'row', gap: theme.spacing.l },
   userInfo: {
     flexDirection: 'row',
     alignItems: 'center',

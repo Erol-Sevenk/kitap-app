@@ -21,9 +21,7 @@ export default function BookCover({ uri, width = 50 }: BookCoverProps) {
     );
   }
 
-  return (
-    <Image source={{ uri }} style={[styles.cover, size]} onError={() => setFailedUri(uri)} />
-  );
+  return <Image source={{ uri }} style={[styles.cover, size]} onError={() => setFailedUri(uri)} />;
 }
 
 const styles = StyleSheet.create({

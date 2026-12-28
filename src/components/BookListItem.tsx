@@ -6,7 +6,7 @@ import BookCover from './BookCover';
 
 type Props = {
   book: Book;
-  onPress?: () => void;
+  onPress: () => void;
 };
 
 export default function BookListItem({ book, onPress }: Props) {

@@ -1,7 +1,21 @@
 {
   "expo": {
-    "name": "kitap-app",
+    "name": "KitapApp",
     "slug": "kitap-app",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "kitapapp",
+    "icon": "./assets/icon.png",
+    "android": {
+      "package": "com.erolsevenk.kitapapp",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#1E1B4B"
+      }
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
     "plugins": [
       "expo-router"
     ]

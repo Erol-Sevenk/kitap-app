@@ -10,7 +10,7 @@ Kullanıcılar Google Books üzerinden kitap arar, okudukları kitaplara yıldı
 - **Ana Sayfa:** Tüm kullanıcıların incelemelerinden oluşan, gerçek zamanlı güncellenen akış
 - **Keşfet:** Kitap adı, yazar veya ISBN ile arama, Türkçe / Tüm Diller seçeneği, altı hazır kategori
 - **Kitap Detayı:** Özet, sayfa sayısı, yayın yılı, yayınevi, ortalama puan ve topluluk incelemeleri
-- **İnceleme:** 1-5 yıldız ve isteğe bağlı yorum (en fazla 500 karakter); kullanıcı yalnızca kendi incelemesini silebilir
+- **İnceleme:** 1-5 yıldız ve isteğe bağlı yorum (en fazla 500 karakter); kullanıcı kendi incelemesini düzenleyebilir ve silebilir, bir kitaba tek inceleme yazabilir
 - **Okuma Listesi:** Okunacak, Okunuyor, Okundu
 - **Profil:** İnceleme ve okuma istatistikleri, puana ve okuma durumuna göre filtreleme
 
@@ -30,7 +30,7 @@ Görselleri docs/ klasörüne koyup bu satırı ve yorum işaretlerini kaldır.
 | --- | --- |
 | Uygulama | React Native, Expo SDK 58, TypeScript |
 | Yönlendirme | Expo Router |
-| Kimlik doğrulama | Firebase Authentication |
+| Kimlik doğrulama | Firebase Authentication (mobilde oturum AsyncStorage ile saklanır) |
 | Veritabanı | Cloud Firestore |
 | Kitap verisi | Google Books API |
 
@@ -78,17 +78,21 @@ Uygulama ağırlıklı olarak web üzerinde test edildi.
 
 ```text
 src/
-├── api/googleBooks.ts      Kitap arama ve kitap detayı istekleri
+├── api/
+│   ├── googleBooks.ts      Kitap arama ve kitap detayı istekleri
+│   └── reviews.ts          İnceleme dinleme ve silme
 ├── app/                    Ekranlar (Expo Router)
 │   ├── (auth)/             Giriş ve kayıt
 │   ├── (tabs)/             Ana Sayfa, Keşfet, Profil
 │   ├── book/[id].tsx       Kitap detayı
-│   └── write-review.tsx    İnceleme yazma
+│   └── write-review.tsx    İnceleme yazma ve düzenleme
 ├── components/             Ortak bileşenler
 ├── context/AuthContext.tsx Oturum yönetimi
 ├── hooks/useDebounce.ts    Arama gecikmesi
 ├── types/                  TypeScript tipleri
-├── utils/dialogs.ts        Web ve mobil uyumlu uyarı ve onay pencereleri
+├── utils/
+│   ├── authErrors.ts       Firebase hata kodlarının Türkçe karşılıkları
+│   └── dialogs.ts          Web ve mobil uyumlu uyarı ve onay pencereleri
 └── theme.ts                Renk, boşluk ve yazı boyutları
 firebaseConfig.ts           Firebase bağlantısı
 ```
@@ -133,8 +137,8 @@ Bu kurallarda yer almayan tüm yollar varsayılan olarak kapalıdır.
 
 ## Geliştirilebilecek Yönler
 
-- Yayınlanan incelemeyi düzenleme
-- Mobilde oturumun kalıcı saklanması (AsyncStorage)
+- Kullanıcı adı ve profil fotoğrafı düzenleme
+- İncelemelere beğeni ve yorum ekleme
 
 ## Geliştirici
 

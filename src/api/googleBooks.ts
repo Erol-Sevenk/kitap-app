@@ -3,18 +3,22 @@ import { Book } from '../types/book';
 const API_KEY = process.env.EXPO_PUBLIC_GOOGLE_BOOKS_API_KEY;
 const BASE_URL = 'https://www.googleapis.com/books/v1/volumes';
 
+export const PAGE_SIZE = 20;
+
 export type SearchMode = 'all' | 'title' | 'author' | 'isbn' | 'subject';
 export type SearchLanguage = 'tr' | 'all';
 
-export interface SearchBooksOptions {
+interface SearchBooksOptions {
   startIndex?: number;
   mode?: SearchMode;
   language?: SearchLanguage;
   signal?: AbortSignal;
 }
 
-const normalizeText = (text: string) =>
-  text.toLocaleLowerCase('tr-TR').trim();
+// Google Books kapakları http ile döner; mobilde engellenmemesi için https'e çevrilir
+const toHttps = (url?: string) => url?.replace(/^http:/, 'https:');
+
+const normalizeText = (text: string) => text.toLocaleLowerCase('tr-TR').trim();
 
 const buildQuery = (rawQuery: string, mode: SearchMode): string => {
   const cleaned = rawQuery.trim();
@@ -55,7 +59,7 @@ const scoreBook = (book: Book, rawQuery: string, mode: SearchMode): number => {
 
 export const searchBooks = async (
   query: string,
-  options: SearchBooksOptions = {}
+  options: SearchBooksOptions = {},
 ): Promise<Book[]> => {
   const { startIndex = 0, mode = 'all', language = 'tr', signal } = options;
 
@@ -64,7 +68,7 @@ export const searchBooks = async (
   const formattedQuery = buildQuery(query, mode);
   const params = new URLSearchParams({
     q: formattedQuery,
-    maxResults: '20',
+    maxResults: String(PAGE_SIZE),
     startIndex: String(startIndex),
     printType: 'books',
     orderBy: 'relevance',
@@ -95,32 +99,22 @@ export const searchBooks = async (
     const mapped: Book[] = data.items.map((item: any): Book => {
       const info = item.volumeInfo || {};
 
-      let thumbnail =
-        info.imageLinks?.thumbnail || info.imageLinks?.smallThumbnail;
-      if (thumbnail && thumbnail.startsWith('http:')) {
-        thumbnail = thumbnail.replace('http:', 'https:');
-      }
-
       return {
         id: item.id,
         title: info.title || 'İsimsiz Kitap',
         authors: info.authors || ['Yazar Bilinmiyor'],
         year: info.publishedDate ? info.publishedDate.slice(0, 4) : undefined,
         description: info.description || 'Açıklama bulunmuyor.',
-        thumbnail,
+        thumbnail: toHttps(info.imageLinks?.thumbnail || info.imageLinks?.smallThumbnail),
       };
     });
 
     // Aynı ID ile gelen tekrarlı kayıtları temizle
-    const uniqueBooks = Array.from(
-      new Map(mapped.map((book) => [book.id, book])).values()
-    );
+    const uniqueBooks = Array.from(new Map(mapped.map((book) => [book.id, book])).values());
 
     // İlk sayfada alaka puanına göre en temiz sonuçları üste al
     if (startIndex === 0) {
-      uniqueBooks.sort(
-        (a, b) => scoreBook(b, query, mode) - scoreBook(a, query, mode)
-      );
+      uniqueBooks.sort((a, b) => scoreBook(b, query, mode) - scoreBook(a, query, mode));
     }
 
     return uniqueBooks;
@@ -143,7 +137,6 @@ export interface BookDetail {
   pageCount?: number;
   publishedDate?: string;
   publisher?: string;
-  categories?: string[];
   thumbnail?: string;
 }
 
@@ -158,19 +151,14 @@ const stripHtml = (html: string): string =>
     .replace(/&amp;/g, '&')
     .trim();
 
-export const getBookById = async (
-  bookId: string,
-  signal?: AbortSignal
-): Promise<BookDetail> => {
+export const getBookById = async (bookId: string, signal?: AbortSignal): Promise<BookDetail> => {
   const params = new URLSearchParams();
   if (API_KEY) {
     params.append('key', API_KEY);
   }
 
   const queryString = params.toString();
-  const url = `${BASE_URL}/${encodeURIComponent(bookId)}${
-    queryString ? `?${queryString}` : ''
-  }`;
+  const url = `${BASE_URL}/${encodeURIComponent(bookId)}${queryString ? `?${queryString}` : ''}`;
 
   const response = await fetch(url, { signal });
   if (!response.ok) {
@@ -179,14 +167,6 @@ export const getBookById = async (
 
   const item = await response.json();
   const info = item.volumeInfo || {};
-
-  let thumbnail =
-    info.imageLinks?.medium ||
-    info.imageLinks?.thumbnail ||
-    info.imageLinks?.smallThumbnail;
-  if (thumbnail && thumbnail.startsWith('http:')) {
-    thumbnail = thumbnail.replace('http:', 'https:');
-  }
 
   return {
     id: item.id,
@@ -198,7 +178,8 @@ export const getBookById = async (
     pageCount: info.pageCount,
     publishedDate: info.publishedDate ? info.publishedDate.slice(0, 4) : undefined,
     publisher: info.publisher,
-    categories: info.categories,
-    thumbnail,
+    thumbnail: toHttps(
+      info.imageLinks?.medium || info.imageLinks?.thumbnail || info.imageLinks?.smallThumbnail,
+    ),
   };
 };

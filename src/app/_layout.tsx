@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { View, ActivityIndicator } from 'react-native';
 import { Stack, useRouter, useSegments } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { AuthProvider, useAuth } from '../context/AuthContext';
 import { theme } from '../theme';
 
@@ -9,8 +10,9 @@ function RootLayoutNav() {
   const segments = useSegments();
   const router = useRouter();
 
+  // Giriş yapmamış kullanıcıyı giriş ekranına, giriş yapmışı ana sayfaya yönlendirir
   useEffect(() => {
-    if (isLoading) return; 
+    if (isLoading) return;
 
     const inAuthGroup = segments[0] === '(auth)';
 
@@ -19,7 +21,7 @@ function RootLayoutNav() {
     } else if (user && inAuthGroup) {
       router.replace('/(tabs)');
     }
-  }, [user, isLoading, segments]);
+  }, [user, isLoading, segments, router]);
 
   if (isLoading) {
     return (
@@ -35,9 +37,9 @@ function RootLayoutNav() {
         headerStyle: { backgroundColor: theme.colors.surface },
         headerTintColor: theme.colors.text,
         headerBackTitle: 'Geri',
+        contentStyle: { backgroundColor: theme.colors.background },
       }}
     >
-      <Stack.Screen name="index" options={{ headerShown: false }} />
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="(auth)/login" options={{ headerShown: false }} />
       <Stack.Screen name="(auth)/register" options={{ headerShown: false }} />
@@ -50,6 +52,7 @@ function RootLayoutNav() {
 export default function RootLayout() {
   return (
     <AuthProvider>
+      <StatusBar style="dark" />
       <RootLayoutNav />
     </AuthProvider>
   );
