@@ -1,56 +1,141 @@
-# Welcome to your Expo app 👋
+# KitapApp
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Kitap arama, inceleme yazma ve okuma listesi tutma uygulaması. Afyon Kocatepe Üniversitesi Mobil Programlama dersi dönem projesi olarak geliştirildi.
 
-## Get started
+Kullanıcılar Google Books üzerinden kitap arar, okudukları kitaplara yıldız ve yorum bırakır, diğer kullanıcıların incelemelerini canlı akışta görür.
 
-1. Install dependencies
+## Özellikler
 
-   ```bash
-   npm install
-   ```
+- **Hesap:** E-posta ve şifreyle kayıt, giriş, şifre sıfırlama
+- **Ana Sayfa:** Tüm kullanıcıların incelemelerinden oluşan, gerçek zamanlı güncellenen akış
+- **Keşfet:** Kitap adı, yazar veya ISBN ile arama, Türkçe / Tüm Diller seçeneği, altı hazır kategori
+- **Kitap Detayı:** Özet, sayfa sayısı, yayın yılı, yayınevi, ortalama puan ve topluluk incelemeleri
+- **İnceleme:** 1-5 yıldız ve isteğe bağlı yorum (en fazla 500 karakter); kullanıcı yalnızca kendi incelemesini silebilir
+- **Okuma Listesi:** Okunacak, Okunuyor, Okundu
+- **Profil:** İnceleme ve okuma istatistikleri, puana ve okuma durumuna göre filtreleme
 
-2. Start the app
+<!--
+Görselleri docs/ klasörüne koyup bu satırı ve yorum işaretlerini kaldır.
 
-   ```bash
-   npx expo start
-   ```
+## Ekran Görüntüleri
 
-In the output, you'll find options to open the app in a
+| Ana Sayfa | Keşfet | Kitap Detayı | Profil |
+| --- | --- | --- | --- |
+| ![Ana Sayfa](docs/ana-sayfa.png) | ![Keşfet](docs/kesfet.png) | ![Kitap Detayı](docs/kitap-detay.png) | ![Profil](docs/profil.png) |
+-->
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+## Kullanılan Teknolojiler
 
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
+| Alan | Teknoloji |
+| --- | --- |
+| Uygulama | React Native, Expo SDK 58, TypeScript |
+| Yönlendirme | Expo Router |
+| Kimlik doğrulama | Firebase Authentication |
+| Veritabanı | Cloud Firestore |
+| Kitap verisi | Google Books API |
 
-## Get a fresh project
+## Kurulum
 
-When you're ready, run:
+Node.js 22.13+ (22.x) veya 24.3+ (24.x) gerekir.
+
+**1. Projeyi indir**
 
 ```bash
-npm run reset-project
+git clone https://github.com/Erol-Sevenk/kitap-app.git
+cd kitap-app
+npm install
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+**2. Firebase projesini hazırla**
 
-### Other setup steps
+[Firebase Console](https://console.firebase.google.com) üzerinde bir proje oluştur, Authentication bölümünde E-posta/Şifre yöntemini aç, bir Firestore veritabanı oluştur ve aşağıdaki [güvenlik kurallarını](#güvenlik-kuralları) yayınla.
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+**3. Ortam değişkenlerini tanımla**
 
-## Learn more
+Proje klasöründe `.env` adlı bir dosya oluştur:
 
-To learn more about developing your project with Expo, look at the following resources:
+```env
+EXPO_PUBLIC_FIREBASE_API_KEY=
+EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN=
+EXPO_PUBLIC_FIREBASE_PROJECT_ID=
+EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET=
+EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=
+EXPO_PUBLIC_FIREBASE_APP_ID=
+EXPO_PUBLIC_GOOGLE_BOOKS_API_KEY=
+```
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+`.env` dosyası Git'e gönderilmez. `EXPO_PUBLIC_` ile başlayan değerler uygulama paketinin içinde görünür; bu yüzden Google Books anahtarı yalnızca Books API ile sınırlandırılmalı, veriler de Firestore kurallarıyla korunmalıdır.
 
-## Join the community
+**4. Çalıştır**
 
-Join our community of developers creating universal apps.
+```bash
+npx expo start -c -w
+```
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+Uygulama ağırlıklı olarak web üzerinde test edildi.
+
+## Proje Yapısı
+
+```text
+src/
+├── api/googleBooks.ts      Kitap arama ve kitap detayı istekleri
+├── app/                    Ekranlar (Expo Router)
+│   ├── (auth)/             Giriş ve kayıt
+│   ├── (tabs)/             Ana Sayfa, Keşfet, Profil
+│   ├── book/[id].tsx       Kitap detayı
+│   └── write-review.tsx    İnceleme yazma
+├── components/             Ortak bileşenler
+├── context/AuthContext.tsx Oturum yönetimi
+├── hooks/useDebounce.ts    Arama gecikmesi
+├── types/                  TypeScript tipleri
+├── utils/dialogs.ts        Web ve mobil uyumlu uyarı ve onay pencereleri
+└── theme.ts                Renk, boşluk ve yazı boyutları
+firebaseConfig.ts           Firebase bağlantısı
+```
+
+## Veritabanı
+
+| Yol | İçerik |
+| --- | --- |
+| `users/{uid}` | Kullanıcı adı ve kayıt tarihi |
+| `users/{uid}/readingList/{bookId}` | Kullanıcının okuma listesi |
+| `reviews/{reviewId}` | İncelemeler |
+
+- İncelemeler kitap adı, yazar ve kapak bilgisini de içerir. Böylece akış, her kart için ayrıca kitap sorgusu yapmadan gösterilir.
+- Okuma listesinde doküman kimliği olarak `bookId` kullanılır. Böylece aynı kitap iki kez eklenemez.
+
+### Güvenlik Kuralları
+
+```text
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    match /users/{userId} {
+      allow read: if request.auth != null;
+      allow write: if request.auth != null && request.auth.uid == userId;
+
+      match /readingList/{bookId} {
+        allow read, write: if request.auth != null && request.auth.uid == userId;
+      }
+    }
+
+    match /reviews/{reviewId} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null && request.auth.uid == request.resource.data.userId;
+      allow update, delete: if request.auth != null && request.auth.uid == resource.data.userId;
+    }
+  }
+}
+```
+
+Bu kurallarda yer almayan tüm yollar varsayılan olarak kapalıdır.
+
+## Geliştirilebilecek Yönler
+
+- Yayınlanan incelemeyi düzenleme
+- Mobilde oturumun kalıcı saklanması (AsyncStorage)
+
+## Geliştirici
+
+Erol Şevenk · [GitHub](https://github.com/Erol-Sevenk)
