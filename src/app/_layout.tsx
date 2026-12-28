@@ -6,22 +6,27 @@ import { AuthProvider, useAuth } from '../context/AuthContext';
 import { theme } from '../theme';
 
 function RootLayoutNav() {
-  const { user, isLoading } = useAuth();
+  const { user, isVerified, isLoading } = useAuth();
   const segments = useSegments();
   const router = useRouter();
 
-  // Giriş yapmamış kullanıcıyı giriş ekranına, giriş yapmışı ana sayfaya yönlendirir
+  // Giriş yapmamış kullanıcıyı giriş ekranına, e-postasını doğrulamamış olanı
+  // doğrulama ekranına, diğerlerini ana sayfaya yönlendirir
   useEffect(() => {
     if (isLoading) return;
 
-    const inAuthGroup = segments[0] === '(auth)';
+    const [group, screen] = segments as string[];
+    const inAuthGroup = group === '(auth)';
+    const onVerifyScreen = inAuthGroup && screen === 'verify-email';
 
-    if (!user && !inAuthGroup) {
-      router.replace('/(auth)/login');
-    } else if (user && inAuthGroup) {
+    if (!user) {
+      if (!inAuthGroup || onVerifyScreen) router.replace('/(auth)/login');
+    } else if (!isVerified) {
+      if (!onVerifyScreen) router.replace('/(auth)/verify-email');
+    } else if (inAuthGroup) {
       router.replace('/(tabs)');
     }
-  }, [user, isLoading, segments, router]);
+  }, [user, isVerified, isLoading, segments, router]);
 
   if (isLoading) {
     return (
@@ -43,6 +48,7 @@ function RootLayoutNav() {
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="(auth)/login" options={{ headerShown: false }} />
       <Stack.Screen name="(auth)/register" options={{ headerShown: false }} />
+      <Stack.Screen name="(auth)/verify-email" options={{ headerShown: false }} />
       <Stack.Screen name="book/[id]" options={{ title: 'Kitap Detayı' }} />
       <Stack.Screen name="write-review" options={{ title: 'İnceleme Yaz' }} />
     </Stack>

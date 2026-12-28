@@ -7,6 +7,7 @@ Kullanıcılar Google Books üzerinden kitap arar, okudukları kitaplara yıldı
 ## Özellikler
 
 - **Hesap:** E-posta ve şifreyle kayıt, giriş, şifre sıfırlama
+- **Kimlik doğrulama:** Kayıttan sonra e-postaya gönderilen bağlantıyla adres doğrulanmadan uygulamaya girilemez
 - **Ana Sayfa:** Tüm kullanıcıların incelemelerinden oluşan, gerçek zamanlı güncellenen akış
 - **Keşfet:** Kitap adı, yazar veya ISBN ile arama, Türkçe / Tüm Diller seçeneği, altı hazır kategori
 - **Kitap Detayı:** Özet, sayfa sayısı, yayın yılı, yayınevi, ortalama puan ve topluluk incelemeleri
@@ -82,7 +83,7 @@ src/
 │   ├── googleBooks.ts      Kitap arama ve kitap detayı istekleri
 │   └── reviews.ts          İnceleme dinleme ve silme
 ├── app/                    Ekranlar (Expo Router)
-│   ├── (auth)/             Giriş ve kayıt
+│   ├── (auth)/             Giriş, kayıt ve e-posta doğrulama
 │   ├── (tabs)/             Ana Sayfa, Keşfet, Profil
 │   ├── book/[id].tsx       Kitap detayı
 │   └── write-review.tsx    İnceleme yazma ve düzenleme
@@ -115,19 +116,24 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // Giriş yapmış ve e-posta adresini doğrulamış kullanıcı
+    function isVerified() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
     match /users/{userId} {
       allow read: if request.auth != null;
       allow write: if request.auth != null && request.auth.uid == userId;
 
       match /readingList/{bookId} {
-        allow read, write: if request.auth != null && request.auth.uid == userId;
+        allow read, write: if isVerified() && request.auth.uid == userId;
       }
     }
 
     match /reviews/{reviewId} {
-      allow read: if request.auth != null;
-      allow create: if request.auth != null && request.auth.uid == request.resource.data.userId;
-      allow update, delete: if request.auth != null && request.auth.uid == resource.data.userId;
+      allow read: if isVerified();
+      allow create: if isVerified() && request.auth.uid == request.resource.data.userId;
+      allow update, delete: if isVerified() && request.auth.uid == resource.data.userId;
     }
   }
 }
