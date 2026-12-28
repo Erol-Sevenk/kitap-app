@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import AuthForm, { Feedback } from '../../components/AuthForm';
 import FormInput from '../../components/FormInput';
 import PasswordInput from '../../components/PasswordInput';
+import { MAX_USERNAME_LENGTH } from '../../types/user';
 import { getAuthErrorMessage } from '../../utils/authErrors';
 
 export default function RegisterScreen() {
@@ -46,7 +47,12 @@ export default function RegisterScreen() {
       linkText="Giriş Yap"
       onLinkPress={() => router.replace('/(auth)/login')}
     >
-      <FormInput placeholder="Kullanıcı Adı" value={username} onChangeText={setUsername} />
+      <FormInput
+        placeholder="Kullanıcı Adı"
+        value={username}
+        onChangeText={setUsername}
+        maxLength={MAX_USERNAME_LENGTH}
+      />
       <FormInput
         placeholder="E-posta"
         keyboardType="email-address"

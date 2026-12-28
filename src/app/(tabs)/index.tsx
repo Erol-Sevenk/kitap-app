@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, RefreshControl, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { orderBy } from 'firebase/firestore';
+import { limit, orderBy } from 'firebase/firestore';
 import { listenReviews } from '../../api/reviews';
 import { Review } from '../../types/review';
 import ReviewCard from '../../components/ReviewCard';
 import StateMessage from '../../components/StateMessage';
 import { theme } from '../../theme';
+
+const PAGE_SIZE = 10;
 
 export default function HomeScreen() {
   const [reviews, setReviews] = useState<Review[]>([]);
@@ -14,6 +16,7 @@ export default function HomeScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [hasError, setHasError] = useState(false);
   const [retryCount, setRetryCount] = useState(0);
+  const [reviewLimit, setReviewLimit] = useState(PAGE_SIZE);
 
   const router = useRouter();
 
@@ -25,14 +28,19 @@ export default function HomeScreen() {
     };
 
     return listenReviews(
-      orderBy('createdAt', 'desc'),
+      [orderBy('createdAt', 'desc'), limit(reviewLimit)],
       (data) => {
         setReviews(data);
         stopLoading(false);
       },
       () => stopLoading(true),
     );
-  }, [retryCount]);
+  }, [retryCount, reviewLimit]);
+
+  // Liste sonuna gelince sınır artırılır. Sınırdan az inceleme geldiyse hepsi yüklenmiştir.
+  const loadMore = () => {
+    if (reviews.length === reviewLimit) setReviewLimit((current) => current + PAGE_SIZE);
+  };
 
   const handleRetry = () => {
     setLoading(true);
@@ -74,6 +82,8 @@ export default function HomeScreen() {
       data={reviews}
       keyExtractor={(item) => item.id}
       renderItem={({ item }) => <ReviewCard review={item} />}
+      onEndReached={loadMore}
+      onEndReachedThreshold={0.5}
       refreshControl={
         <RefreshControl
           refreshing={refreshing}

@@ -9,12 +9,14 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { collection, doc, getDoc, onSnapshot, where } from 'firebase/firestore';
+import { collection, doc, onSnapshot, where } from 'firebase/firestore';
 import { db } from '../../../firebaseConfig';
 import { listenReviews, toMillis } from '../../api/reviews';
 import { useAuth } from '../../context/AuthContext';
 import { Review } from '../../types/review';
 import { ReadingListItem, ReadingStatus } from '../../types/readingList';
+import { UserProfile } from '../../types/user';
+import Avatar from '../../components/Avatar';
 import FilterBar from '../../components/FilterBar';
 import FilterChip from '../../components/FilterChip';
 import ReadingListCard from '../../components/ReadingListCard';
@@ -46,7 +48,7 @@ export default function ProfileScreen() {
   const { user, logout } = useAuth();
   const router = useRouter();
 
-  const [username, setUsername] = useState('');
+  const [profile, setProfile] = useState<UserProfile | null>(null);
   const [activeTab, setActiveTab] = useState<ProfileTab>('reviews');
 
   const [myReviews, setMyReviews] = useState<Review[]>([]);
@@ -63,16 +65,18 @@ export default function ProfileScreen() {
   const [sortBy, setSortBy] = useState<SortOption>('newest');
   const [readingFilter, setReadingFilter] = useState<ReadingFilter>('all');
 
-  // 1. Kullanıcı adını çek
+  // 1. Kullanıcı adını ve avatarı canlı dinle
   useEffect(() => {
     if (!user) return;
 
-    getDoc(doc(db, 'users', user.uid))
-      .then((userDoc) => setUsername(userDoc.data()?.username ?? 'Kullanıcı'))
-      .catch((error) => {
+    return onSnapshot(
+      doc(db, 'users', user.uid),
+      (userDoc) => setProfile((userDoc.data() as UserProfile) ?? { username: 'Kullanıcı' }),
+      (error) => {
         console.error('Profil bilgisi çekilirken hata:', error);
-        setUsername('Kullanıcı');
-      });
+        setProfile({ username: 'Kullanıcı' });
+      },
+    );
   }, [user, retryCount]);
 
   // 2. Kullanıcının incelemelerini canlı dinle
@@ -80,7 +84,7 @@ export default function ProfileScreen() {
     if (!user) return;
 
     return listenReviews(
-      where('userId', '==', user.uid),
+      [where('userId', '==', user.uid)],
       (data) => {
         setMyReviews(data);
         setReviewsError(false);
@@ -157,6 +161,12 @@ export default function ProfileScreen() {
     setRetryCount((c) => c + 1);
   };
 
+  const openEditProfile = () =>
+    router.push({
+      pathname: '/edit-profile',
+      params: { username: profile?.username, avatar: profile?.avatar ?? '' },
+    });
+
   const openSearch = () => router.push('/(tabs)/search');
 
   const tabs: { key: ProfileTab; label: string }[] = [
@@ -172,19 +182,25 @@ export default function ProfileScreen() {
       <View style={styles.header}>
         <View style={styles.headerInner}>
           <View style={styles.userRow}>
-            <View style={styles.avatar}>
-              <Text style={styles.avatarText}>{username.charAt(0).toUpperCase()}</Text>
-            </View>
+            <Avatar avatar={profile?.avatar} username={profile?.username ?? ''} size={56} />
             <View style={styles.userInfo}>
               <Text style={styles.username} numberOfLines={1}>
-                {username || 'Yükleniyor...'}
+                {profile?.username ?? 'Yükleniyor...'}
               </Text>
               <Text style={styles.email} numberOfLines={1}>
                 {user?.email}
               </Text>
             </View>
             <TouchableOpacity
-              style={styles.logoutButton}
+              style={styles.iconButton}
+              onPress={openEditProfile}
+              disabled={!profile}
+              accessibilityLabel="Profili düzenle"
+            >
+              <Ionicons name="create-outline" size={22} color={theme.colors.primary} />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.iconButton}
               onPress={handleLogoutPress}
               accessibilityLabel="Çıkış Yap"
             >
@@ -326,21 +342,11 @@ const styles = StyleSheet.create({
     borderBottomColor: theme.colors.border,
   },
   headerInner: { width: '100%', maxWidth: 720, alignSelf: 'center' },
-  userRow: { flexDirection: 'row', alignItems: 'center' },
-  avatar: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: theme.colors.primary,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: theme.spacing.l,
-  },
-  avatarText: { color: '#FFF', fontSize: theme.typography.h2, fontWeight: 'bold' },
+  userRow: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing.m },
   userInfo: { flex: 1 },
   username: { fontSize: theme.typography.h2, fontWeight: 'bold', color: theme.colors.text },
   email: { fontSize: theme.typography.body, color: theme.colors.textLight },
-  logoutButton: {
+  iconButton: {
     padding: theme.spacing.m,
     borderRadius: theme.borderRadius.s,
     backgroundColor: theme.colors.background,

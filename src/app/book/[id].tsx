@@ -87,7 +87,7 @@ export default function BookDetailScreen() {
   useEffect(
     () =>
       listenReviews(
-        where('bookId', '==', bookId),
+        [where('bookId', '==', bookId)],
         (data) => {
           // Sıralama burada yapılır, böylece Firestore'da bileşik indeks gerekmez
           data.sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
@@ -109,7 +109,7 @@ export default function BookDetailScreen() {
 
   const totalRating = reviews.reduce((sum, review) => sum + review.rating, 0);
   const averageRating = reviews.length > 0 ? (totalRating / reviews.length).toFixed(1) : null;
-  const hasMyReview = reviews.some((review) => review.userId === user?.uid);
+  const myReview = reviews.find((review) => review.userId === user?.uid);
 
   const description = bookDetail?.description ?? '';
   const isLongDescription = description.length > SHORT_DESCRIPTION_LENGTH;
@@ -155,7 +155,13 @@ export default function BookDetailScreen() {
   const openReviewForm = () =>
     router.push({
       pathname: '/write-review',
-      params: { id: bookId, title, authors, thumbnail: thumbnail ?? '' },
+      params: {
+        id: bookId,
+        title,
+        authors,
+        thumbnail: thumbnail ?? '',
+        reviewId: myReview?.id,
+      },
     });
 
   const handleRetry = () => {
@@ -241,7 +247,7 @@ export default function BookDetailScreen() {
       <TouchableOpacity style={styles.reviewButton} onPress={openReviewForm}>
         <Ionicons name="create-outline" size={18} color="#FFF" />
         <Text style={styles.reviewButtonText}>
-          {hasMyReview ? 'İncelemeni Düzenle' : 'Bu Kitabı İncele'}
+          {myReview ? 'İncelemeni Düzenle' : 'Bu Kitabı İncele'}
         </Text>
       </TouchableOpacity>
 

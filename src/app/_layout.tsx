@@ -50,6 +50,7 @@ function RootLayoutNav() {
       <Stack.Screen name="(auth)/register" options={{ headerShown: false }} />
       <Stack.Screen name="(auth)/verify-email" options={{ headerShown: false }} />
       <Stack.Screen name="book/[id]" options={{ title: 'Kitap Detayı' }} />
+      <Stack.Screen name="edit-profile" options={{ title: 'Profili Düzenle' }} />
       <Stack.Screen name="write-review" options={{ title: 'İnceleme Yaz' }} />
     </Stack>
   );

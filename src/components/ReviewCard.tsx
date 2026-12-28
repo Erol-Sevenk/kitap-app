@@ -2,9 +2,10 @@ import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { confirmDeleteReview } from '../api/reviews';
+import { confirmDeleteReview, toggleLike } from '../api/reviews';
 import { useAuth } from '../context/AuthContext';
 import { Review } from '../types/review';
+import Avatar from './Avatar';
 import BookCover from './BookCover';
 import { theme } from '../theme';
 
@@ -17,6 +18,8 @@ export default function ReviewCard({ review, linkToBook = true }: ReviewCardProp
   const { user } = useAuth();
   const router = useRouter();
   const isOwner = user?.uid === review.userId;
+  const likedBy = review.likedBy ?? [];
+  const isLiked = !!user && likedBy.includes(user.uid);
 
   const bookParams = {
     id: review.bookId,
@@ -34,18 +37,16 @@ export default function ReviewCard({ review, linkToBook = true }: ReviewCardProp
       })
     : 'Az önce';
 
-  const avatarLetter = review.username ? review.username.charAt(0).toUpperCase() : '?';
-
   return (
     <View style={styles.card}>
       {/* Üst Kısım: Kullanıcı Adı, Tarih ve sahibiyse düzenle/sil butonları */}
       <View style={styles.header}>
         <View style={styles.userInfo}>
-          <View style={styles.avatar}>
-            <Text style={styles.avatarText}>{avatarLetter}</Text>
-          </View>
-          <View>
-            <Text style={styles.username}>{review.username || 'Anonim'}</Text>
+          <Avatar avatar={review.userAvatar} username={review.username} size={36} />
+          <View style={styles.userText}>
+            <Text style={styles.username} numberOfLines={1}>
+              {review.username}
+            </Text>
             <Text style={styles.date}>{formattedDate}</Text>
           </View>
         </View>
@@ -109,6 +110,20 @@ export default function ReviewCard({ review, linkToBook = true }: ReviewCardProp
 
       {/* Alt Kısım: Yorum Metni (Sadece yazılmışsa görünür) */}
       {review.text ? <Text style={styles.reviewText}>{review.text}</Text> : null}
+
+      <TouchableOpacity
+        style={styles.likeButton}
+        onPress={() => user && toggleLike(review, user.uid)}
+        hitSlop={8}
+        accessibilityLabel={isLiked ? 'Beğeniyi geri al' : 'Beğen'}
+      >
+        <Ionicons
+          name={isLiked ? 'heart' : 'heart-outline'}
+          size={20}
+          color={isLiked ? theme.colors.error : theme.colors.textLight}
+        />
+        <Text style={styles.likeCount}>{likedBy.length}</Text>
+      </TouchableOpacity>
     </View>
   );
 }
@@ -130,23 +145,12 @@ const styles = StyleSheet.create({
   },
   actions: { flexDirection: 'row', gap: theme.spacing.l },
   userInfo: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
+    gap: theme.spacing.m,
   },
-  avatar: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: theme.colors.primary,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: theme.spacing.m,
-  },
-  avatarText: {
-    color: '#FFF',
-    fontWeight: 'bold',
-    fontSize: theme.typography.body,
-  },
+  userText: { flex: 1 },
   username: {
     fontSize: theme.typography.body,
     fontWeight: 'bold',
@@ -190,4 +194,12 @@ const styles = StyleSheet.create({
     color: theme.colors.text,
     lineHeight: 22,
   },
+  likeButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: theme.spacing.s,
+    marginTop: theme.spacing.m,
+  },
+  likeCount: { fontSize: 13, fontWeight: '600', color: theme.colors.textLight },
 });

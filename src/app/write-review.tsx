@@ -33,7 +33,7 @@ import { theme } from '../theme';
 export default function WriteReviewScreen() {
   const router = useRouter();
   const { user } = useAuth();
-  // reviewId yalnızca karttaki düzenle butonundan gelince doludur
+  // reviewId, mevcut bir inceleme düzenlenecekse doludur
   const { id, title, authors, thumbnail, reviewId } = useLocalSearchParams<{
     id: string;
     title: string;
@@ -71,7 +71,7 @@ export default function WriteReviewScreen() {
         if (existing) {
           setEditingId(existing.id);
           setRating(existing.data().rating);
-          setReviewText(existing.data().text);
+          setReviewText(existing.data().text ?? '');
         }
       } catch (error) {
         console.error('Mevcut inceleme alınırken hata:', error);
@@ -103,12 +103,14 @@ export default function WriteReviewScreen() {
         await addDoc(collection(db, 'reviews'), {
           userId: user.uid,
           username: userDoc.data()?.username ?? 'Anonim',
+          userAvatar: userDoc.data()?.avatar ?? null,
           bookId: id,
           bookTitle: title,
           bookAuthors: authors,
           bookThumbnail: thumbnail || null,
           rating,
           text: reviewText.trim(),
+          likedBy: [],
           createdAt: serverTimestamp(),
         });
       }
