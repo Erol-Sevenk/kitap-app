@@ -8,8 +8,10 @@ import {
   TouchableOpacity,
   Alert,
   Platform,
+  RefreshControl,
 } from 'react-native';
 import { useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
 import { collection, query, orderBy, onSnapshot, deleteDoc, doc } from 'firebase/firestore';
 import { db } from '../../../firebaseConfig';
 import { useAuth } from '../../context/AuthContext';
@@ -20,11 +22,15 @@ import { theme } from '../../theme';
 export default function HomeScreen() {
   const [reviews, setReviews] = useState<Review[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
+
   const { user } = useAuth();
   const router = useRouter();
 
   useEffect(() => {
-    // İncelemeleri en yeniden eskiye doğru canlı olarak dinle
+    setError(null);
     const q = query(collection(db, 'reviews'), orderBy('createdAt', 'desc'));
 
     const unsubscribe = onSnapshot(
@@ -36,28 +42,39 @@ export default function HomeScreen() {
         }));
         setReviews(fetchedReviews);
         setLoading(false);
+        setRefreshing(false);
       },
-      (error) => {
-        console.error('Akış yüklenirken hata:', error);
+      (err) => {
+        console.error('Akış yüklenirken hata:', err);
+        setError('Akış yüklenemedi. İnternet bağlantını kontrol edip tekrar dene.');
         setLoading(false);
+        setRefreshing(false);
       }
     );
 
-    // Sayfadan çıkılınca dinleyiciyi kapat (bellek sızıntısını önler)
     return () => unsubscribe();
-  }, []);
+  }, [retryCount]);
+
+  const handleRetry = () => {
+    setLoading(true);
+    setRetryCount((c) => c + 1);
+  };
+
+  const handleRefresh = () => {
+    setRefreshing(true);
+    setRetryCount((c) => c + 1);
+  };
 
   const handleDelete = (reviewId: string) => {
     const performDelete = async () => {
       try {
         await deleteDoc(doc(db, 'reviews', reviewId));
-      } catch (error) {
-        console.error('Silme hatası:', error);
+      } catch (err) {
+        console.error('Silme hatası:', err);
         Alert.alert('Hata', 'İnceleme silinirken bir sorun oluştu.');
       }
     };
 
-    // Web tarayıcıda window.confirm, mobilde Alert.alert kullan
     if (Platform.OS === 'web') {
       if (window.confirm('Bu incelemeyi silmek istediğine emin misin?')) {
         performDelete();
@@ -82,11 +99,34 @@ export default function HomeScreen() {
     );
   }
 
+  if (error) {
+    return (
+      <View style={styles.centerContainer}>
+        <View style={styles.emptyBox}>
+          <Ionicons name="cloud-offline-outline" size={44} color={theme.colors.error} />
+          <Text style={styles.emptyTitle}>Bağlantı Sorunu</Text>
+          <Text style={styles.emptySubtitle}>{error}</Text>
+          <TouchableOpacity style={styles.discoverButton} onPress={handleRetry}>
+            <Text style={styles.discoverButtonText}>Tekrar Dene</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  }
+
   return (
     <View style={styles.container}>
       <FlatList
         data={reviews}
         keyExtractor={(item) => item.id}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            tintColor={theme.colors.primary}
+            colors={[theme.colors.primary]}
+          />
+        }
         contentContainerStyle={
           reviews.length === 0 ? styles.emptyListContainer : styles.listContainer
         }
@@ -109,6 +149,7 @@ export default function HomeScreen() {
         )}
         ListEmptyComponent={
           <View style={styles.emptyBox}>
+            <Ionicons name="book-outline" size={44} color={theme.colors.textLight} />
             <Text style={styles.emptyTitle}>Henüz hiç inceleme yok</Text>
             <Text style={styles.emptySubtitle}>
               Keşfet sekmesinden bir kitap seçip ilk incelemeyi sen paylaşabilirsin.
@@ -136,9 +177,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     backgroundColor: theme.colors.background,
+    padding: theme.spacing.xl,
   },
   listContainer: {
     padding: theme.spacing.l,
+    width: '100%',
+    maxWidth: 720,
+    alignSelf: 'center',
   },
   emptyListContainer: {
     flexGrow: 1,
@@ -148,13 +193,14 @@ const styles = StyleSheet.create({
   },
   emptyBox: {
     alignItems: 'center',
-    maxWidth: 300,
+    maxWidth: 320,
   },
   emptyTitle: {
     fontSize: theme.typography.h2,
     fontWeight: 'bold',
     color: theme.colors.text,
-    marginBottom: theme.spacing.m,
+    marginTop: theme.spacing.m,
+    marginBottom: theme.spacing.s,
     textAlign: 'center',
   },
   emptySubtitle: {

@@ -64,9 +64,13 @@ export default function ProfileScreen() {
 
   const [myReviews, setMyReviews] = useState<Review[]>([]);
   const [loadingReviews, setLoadingReviews] = useState(true);
+  const [reviewsError, setReviewsError] = useState<string | null>(null);
 
   const [readingList, setReadingList] = useState<ReadingListItem[]>([]);
   const [loadingReadingList, setLoadingReadingList] = useState(true);
+  const [readingListError, setReadingListError] = useState<string | null>(null);
+
+  const [retryCount, setRetryCount] = useState(0);
 
   // Sekme Filtre State'leri
   const [ratingFilter, setRatingFilter] = useState<RatingFilter>('all');
@@ -97,7 +101,7 @@ export default function ProfileScreen() {
     };
 
     fetchUserProfile();
-  }, [user]);
+  }, [user, retryCount]);
 
   // 2. Kullanıcının incelemelerini canlı dinle
   useEffect(() => {
@@ -107,10 +111,8 @@ export default function ProfileScreen() {
       return;
     }
 
-    const q = query(
-      collection(db, 'reviews'),
-      where('userId', '==', user.uid)
-    );
+    setReviewsError(null);
+    const q = query(collection(db, 'reviews'), where('userId', '==', user.uid));
 
     const unsubscribe = onSnapshot(
       q,
@@ -124,12 +126,13 @@ export default function ProfileScreen() {
       },
       (error) => {
         console.error('Kullanıcı incelemeleri çekilirken hata:', error);
+        setReviewsError('İncelemelerin yüklenemedi. Bağlantını kontrol edip tekrar dene.');
         setLoadingReviews(false);
       }
     );
 
     return () => unsubscribe();
-  }, [user]);
+  }, [user, retryCount]);
 
   // 3. Kullanıcının okuma listesini canlı dinle
   useEffect(() => {
@@ -139,6 +142,7 @@ export default function ProfileScreen() {
       return;
     }
 
+    setReadingListError(null);
     const listRef = collection(db, 'users', user.uid, 'readingList');
 
     const unsubscribe = onSnapshot(
@@ -149,7 +153,6 @@ export default function ProfileScreen() {
           ...(docSnap.data() as Omit<ReadingListItem, 'bookId'>),
         }));
 
-        // En son güncellenenden eskiye sırala
         fetched.sort((a, b) => {
           const timeA = a.updatedAt?.toMillis ? a.updatedAt.toMillis() : Date.now();
           const timeB = b.updatedAt?.toMillis ? b.updatedAt.toMillis() : Date.now();
@@ -161,14 +164,26 @@ export default function ProfileScreen() {
       },
       (error) => {
         console.error('Okuma listesi çekilirken hata:', error);
+        setReadingListError('Okuma listen yüklenemedi. Bağlantını kontrol edip tekrar dene.');
         setLoadingReadingList(false);
       }
     );
 
     return () => unsubscribe();
-  }, [user]);
+  }, [user, retryCount]);
 
-  // 4. İncelemeleri puan filtresi ve sıralamaya göre anlık süz
+  // Profil özet istatistikleri
+  const stats = useMemo(() => {
+    const completedCount = readingList.filter((i) => i.status === 'completed').length;
+    const readingCount = readingList.filter((i) => i.status === 'reading').length;
+    return {
+      totalReviews: myReviews.length,
+      completedCount,
+      readingCount,
+    };
+  }, [myReviews, readingList]);
+
+  // İncelemeleri puan filtresi ve sıralamaya göre anlık süz
   const filteredReviews = useMemo(() => {
     const filtered = myReviews.filter((item) => {
       if (ratingFilter === '5') return item.rating === 5;
@@ -189,11 +204,28 @@ export default function ProfileScreen() {
     });
   }, [myReviews, ratingFilter, sortBy]);
 
-  // 5. Okuma listesini seçili duruma göre anlık süz
+  // Okuma listesini seçili duruma göre anlık süz
   const filteredReadingList = useMemo(() => {
     if (readingFilter === 'all') return readingList;
     return readingList.filter((item) => item.status === readingFilter);
   }, [readingList, readingFilter]);
+
+  const handleLogoutPress = () => {
+    if (Platform.OS === 'web') {
+      if (window.confirm('Hesabından çıkış yapmak istediğine emin misin?')) {
+        logout();
+      }
+    } else {
+      Alert.alert(
+        'Çıkış Yap',
+        'Hesabından çıkış yapmak istediğine emin misin?',
+        [
+          { text: 'İptal', style: 'cancel' },
+          { text: 'Çıkış Yap', style: 'destructive', onPress: logout },
+        ]
+      );
+    }
+  };
 
   const handleDelete = (reviewId: string) => {
     const performDelete = async () => {
@@ -221,6 +253,12 @@ export default function ProfileScreen() {
     }
   };
 
+  const handleRetry = () => {
+    setLoadingReviews(true);
+    setLoadingReadingList(true);
+    setRetryCount((c) => c + 1);
+  };
+
   const resetReviewFilters = () => {
     setRatingFilter('all');
     setSortBy('newest');
@@ -232,31 +270,51 @@ export default function ProfileScreen() {
     <View style={styles.container}>
       {/* Profil Üst Bölümü (Header) */}
       <View style={styles.headerCard}>
-        <View style={styles.userRow}>
-          <View style={styles.avatar}>
-            {loadingProfile ? (
-              <ActivityIndicator size="small" color="#FFF" />
-            ) : (
-              <Text style={styles.avatarText}>{avatarLetter}</Text>
-            )}
+        <View style={styles.headerInner}>
+          <View style={styles.userRow}>
+            <View style={styles.avatar}>
+              {loadingProfile ? (
+                <ActivityIndicator size="small" color="#FFF" />
+              ) : (
+                <Text style={styles.avatarText}>{avatarLetter}</Text>
+              )}
+            </View>
+
+            <View style={styles.userInfo}>
+              <Text style={styles.username} numberOfLines={1}>
+                {loadingProfile ? 'Yükleniyor...' : username}
+              </Text>
+              <Text style={styles.email} numberOfLines={1}>
+                {user?.email}
+              </Text>
+            </View>
+
+            <TouchableOpacity
+              style={styles.logoutIconButton}
+              onPress={handleLogoutPress}
+              accessibilityLabel="Çıkış Yap"
+            >
+              <Ionicons name="log-out-outline" size={22} color={theme.colors.error} />
+            </TouchableOpacity>
           </View>
 
-          <View style={styles.userInfo}>
-            <Text style={styles.username} numberOfLines={1}>
-              {loadingProfile ? 'Yükleniyor...' : username}
-            </Text>
-            <Text style={styles.email} numberOfLines={1}>
-              {user?.email}
-            </Text>
+          {/* Özet İstatistik Çubuğu */}
+          <View style={styles.statsRow}>
+            <View style={styles.statItem}>
+              <Text style={styles.statValue}>{stats.totalReviews}</Text>
+              <Text style={styles.statLabel}>İnceleme</Text>
+            </View>
+            <View style={styles.statDivider} />
+            <View style={styles.statItem}>
+              <Text style={styles.statValue}>{stats.completedCount}</Text>
+              <Text style={styles.statLabel}>Okundu</Text>
+            </View>
+            <View style={styles.statDivider} />
+            <View style={styles.statItem}>
+              <Text style={styles.statValue}>{stats.readingCount}</Text>
+              <Text style={styles.statLabel}>Okunuyor</Text>
+            </View>
           </View>
-
-          <TouchableOpacity
-            style={styles.logoutIconButton}
-            onPress={logout}
-            accessibilityLabel="Çıkış Yap"
-          >
-            <Ionicons name="log-out-outline" size={22} color={theme.colors.error} />
-          </TouchableOpacity>
         </View>
       </View>
 
@@ -373,6 +431,19 @@ export default function ProfileScreen() {
             <View style={styles.centerContainer}>
               <ActivityIndicator size="large" color={theme.colors.primary} />
             </View>
+          ) : reviewsError ? (
+            <View style={styles.emptyState}>
+              <Ionicons
+                name="cloud-offline-outline"
+                size={44}
+                color={theme.colors.error}
+              />
+              <Text style={styles.emptyTitle}>Bağlantı Sorunu</Text>
+              <Text style={styles.emptySubtitle}>{reviewsError}</Text>
+              <TouchableOpacity style={styles.discoverButton} onPress={handleRetry}>
+                <Text style={styles.discoverButtonText}>Tekrar Dene</Text>
+              </TouchableOpacity>
+            </View>
           ) : (
             <FlatList
               data={filteredReviews}
@@ -443,6 +514,19 @@ export default function ProfileScreen() {
         ) : loadingReadingList ? (
           <View style={styles.centerContainer}>
             <ActivityIndicator size="large" color={theme.colors.primary} />
+          </View>
+        ) : readingListError ? (
+          <View style={styles.emptyState}>
+            <Ionicons
+              name="cloud-offline-outline"
+              size={44}
+              color={theme.colors.error}
+            />
+            <Text style={styles.emptyTitle}>Bağlantı Sorunu</Text>
+            <Text style={styles.emptySubtitle}>{readingListError}</Text>
+            <TouchableOpacity style={styles.discoverButton} onPress={handleRetry}>
+              <Text style={styles.discoverButtonText}>Tekrar Dene</Text>
+            </TouchableOpacity>
           </View>
         ) : (
           <FlatList
@@ -558,6 +642,11 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: theme.colors.border,
   },
+  headerInner: {
+    width: '100%',
+    maxWidth: 720,
+    alignSelf: 'center',
+  },
   userRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -595,6 +684,33 @@ const styles = StyleSheet.create({
     backgroundColor: theme.colors.background,
     borderWidth: 1,
     borderColor: theme.colors.border,
+  },
+  statsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: theme.spacing.l,
+    paddingTop: theme.spacing.m,
+    borderTopWidth: 1,
+    borderTopColor: theme.colors.border,
+  },
+  statItem: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  statValue: {
+    fontSize: theme.typography.h2,
+    fontWeight: 'bold',
+    color: theme.colors.primary,
+  },
+  statLabel: {
+    fontSize: theme.typography.caption,
+    color: theme.colors.textLight,
+    marginTop: 2,
+  },
+  statDivider: {
+    width: 1,
+    height: 28,
+    backgroundColor: theme.colors.border,
   },
   tabBar: {
     flexDirection: 'row',
@@ -682,6 +798,9 @@ const styles = StyleSheet.create({
   },
   listContainer: {
     padding: theme.spacing.l,
+    width: '100%',
+    maxWidth: 720,
+    alignSelf: 'center',
   },
   emptyListContainer: {
     flexGrow: 1,
