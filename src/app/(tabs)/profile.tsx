@@ -7,9 +7,6 @@ import {
   ActivityIndicator,
   FlatList,
   ScrollView,
-  Image,
-  Alert,
-  Platform,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -27,6 +24,8 @@ import { useAuth } from '../../context/AuthContext';
 import { Review } from '../../types/review';
 import { ReadingListItem, ReadingStatus } from '../../types/readingList';
 import ReviewCard from '../../components/ReviewCard';
+import BookCover from '../../components/BookCover';
+import { confirmAction, showMessage } from '../../utils/dialogs';
 import { theme } from '../../theme';
 
 type ProfileTab = 'reviews' | 'readingList';
@@ -211,20 +210,12 @@ export default function ProfileScreen() {
   }, [readingList, readingFilter]);
 
   const handleLogoutPress = () => {
-    if (Platform.OS === 'web') {
-      if (window.confirm('Hesabından çıkış yapmak istediğine emin misin?')) {
-        logout();
-      }
-    } else {
-      Alert.alert(
-        'Çıkış Yap',
-        'Hesabından çıkış yapmak istediğine emin misin?',
-        [
-          { text: 'İptal', style: 'cancel' },
-          { text: 'Çıkış Yap', style: 'destructive', onPress: logout },
-        ]
-      );
-    }
+    confirmAction({
+      title: 'Çıkış Yap',
+      message: 'Hesabından çıkış yapmak istediğine emin misin?',
+      confirmText: 'Çıkış Yap',
+      onConfirm: logout,
+    });
   };
 
   const handleDelete = (reviewId: string) => {
@@ -233,24 +224,16 @@ export default function ProfileScreen() {
         await deleteDoc(doc(db, 'reviews', reviewId));
       } catch (error) {
         console.error('Silme hatası:', error);
-        Alert.alert('Hata', 'İnceleme silinirken bir sorun oluştu.');
+        showMessage('Hata', 'İnceleme silinirken bir sorun oluştu.');
       }
     };
 
-    if (Platform.OS === 'web') {
-      if (window.confirm('Bu incelemeyi silmek istediğine emin misin?')) {
-        performDelete();
-      }
-    } else {
-      Alert.alert(
-        'İncelemeyi Sil',
-        'Bu incelemeyi silmek istediğine emin misin?',
-        [
-          { text: 'İptal', style: 'cancel' },
-          { text: 'Sil', style: 'destructive', onPress: performDelete },
-        ]
-      );
-    }
+    confirmAction({
+      title: 'İncelemeyi Sil',
+      message: 'Bu incelemeyi silmek istediğine emin misin?',
+      confirmText: 'Sil',
+      onConfirm: performDelete,
+    });
   };
 
   const handleRetry = () => {
@@ -552,16 +535,7 @@ export default function ProfileScreen() {
                   })
                 }
               >
-                {item.thumbnail ? (
-                  <Image
-                    source={{ uri: item.thumbnail }}
-                    style={styles.readingThumbnail}
-                  />
-                ) : (
-                  <View style={styles.readingPlaceholder}>
-                    <Ionicons name="book" size={20} color={theme.colors.textLight} />
-                  </View>
-                )}
+                <BookCover uri={item.thumbnail} />
 
                 <View style={styles.readingInfo}>
                   <Text style={styles.readingTitle} numberOfLines={2}>
@@ -817,20 +791,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: theme.colors.border,
     marginBottom: theme.spacing.m,
-  },
-  readingThumbnail: {
-    width: 50,
-    height: 75,
-    borderRadius: theme.borderRadius.s,
-    backgroundColor: theme.colors.border,
-  },
-  readingPlaceholder: {
-    width: 50,
-    height: 75,
-    borderRadius: theme.borderRadius.s,
-    backgroundColor: theme.colors.border,
-    justifyContent: 'center',
-    alignItems: 'center',
   },
   readingInfo: {
     flex: 1,

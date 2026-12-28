@@ -52,6 +52,8 @@ export default function SearchScreen() {
   const [retryCount, setRetryCount] = useState(0);
 
   const startIndex = useRef(0);
+  // Her yeni aramada artar; eski aramadan geç gelen sayfaların listeye karışmasını önler
+  const searchId = useRef(0);
   const debouncedQuery = useDebounce(query, 450);
   const router = useRouter();
 
@@ -61,6 +63,8 @@ export default function SearchScreen() {
   // Arama veya kategori seçimi tetikleyicisi
   useEffect(() => {
     const abortController = new AbortController();
+    searchId.current += 1;
+    setLoadingMore(false);
 
     const fetchInitialBooks = async () => {
       if (activeQuery.trim().length < 2) {
@@ -110,6 +114,7 @@ export default function SearchScreen() {
 
     setLoadingMore(true);
     const nextIndex = startIndex.current + 20;
+    const requestId = searchId.current;
 
     try {
       const newData = await searchBooks(activeQuery, {
@@ -117,6 +122,8 @@ export default function SearchScreen() {
         mode: activeMode,
         language,
       });
+
+      if (requestId !== searchId.current) return;
 
       startIndex.current = nextIndex;
       if (newData.length === 0) {
@@ -132,7 +139,7 @@ export default function SearchScreen() {
     } catch {
       // Sayfalama hatasında mevcut listeyi koru
     } finally {
-      setLoadingMore(false);
+      if (requestId === searchId.current) setLoadingMore(false);
     }
   };
 
@@ -263,6 +270,7 @@ export default function SearchScreen() {
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
+          style={styles.filterBar}
           contentContainerStyle={styles.filterBarContent}
         >
           {/* Dil Toggle Çipi */}
@@ -364,7 +372,7 @@ export default function SearchScreen() {
                 color={theme.colors.primary}
                 style={{ marginVertical: 20 }}
               />
-            ) : null
+            ) : undefined
           }
         />
       )}
@@ -384,6 +392,9 @@ const styles = StyleSheet.create({
     paddingBottom: theme.spacing.m,
   },
   searchInputWrapper: {
+    width: '100%',
+    maxWidth: 720,
+    alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',
     height: 48,
@@ -402,6 +413,11 @@ const styles = StyleSheet.create({
     backgroundColor: theme.colors.surface,
     borderBottomWidth: 1,
     borderBottomColor: theme.colors.border,
+  },
+  filterBar: {
+    width: '100%',
+    maxWidth: 720,
+    alignSelf: 'center',
   },
   filterBarContent: {
     paddingHorizontal: theme.spacing.l,
@@ -472,10 +488,16 @@ const styles = StyleSheet.create({
     marginTop: 48,
   },
   listContainer: {
+    width: '100%',
+    maxWidth: 720,
+    alignSelf: 'center',
     paddingBottom: 24,
   },
   emptyListContainer: {
     flexGrow: 1,
+    width: '100%',
+    maxWidth: 720,
+    alignSelf: 'center',
   },
   discoverContainer: {
     padding: theme.spacing.l,

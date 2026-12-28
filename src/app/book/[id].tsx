@@ -4,11 +4,8 @@ import {
   Text,
   StyleSheet,
   TouchableOpacity,
-  Image,
   ActivityIndicator,
-  Alert,
   ScrollView,
-  Platform,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -29,6 +26,8 @@ import { getBookById, BookDetail } from '../../api/googleBooks';
 import { ReadingStatus } from '../../types/readingList';
 import { Review } from '../../types/review';
 import ReviewCard from '../../components/ReviewCard';
+import BookCover from '../../components/BookCover';
+import { confirmAction, showMessage } from '../../utils/dialogs';
 import { theme } from '../../theme';
 
 const STATUS_OPTIONS: {
@@ -66,6 +65,8 @@ export default function BookDetailScreen() {
   // Kitaba ait topluluk incelemeleri
   const [bookReviews, setBookReviews] = useState<Review[]>([]);
   const [loadingReviews, setLoadingReviews] = useState(true);
+  const [reviewsError, setReviewsError] = useState(false);
+  const [reviewsRetry, setReviewsRetry] = useState(0);
 
   const displayTitle = bookDetail?.title || paramTitle;
   const displayAuthors = bookDetail?.authors?.join(', ') || paramAuthors;
@@ -130,6 +131,7 @@ export default function BookDetailScreen() {
       return;
     }
 
+    setReviewsError(false);
     const q = query(collection(db, 'reviews'), where('bookId', '==', bookId));
 
     const unsubscribe = onSnapshot(
@@ -152,12 +154,13 @@ export default function BookDetailScreen() {
       },
       (error) => {
         console.error('Kitap incelemeleri çekilirken hata:', error);
+        setReviewsError(true);
         setLoadingReviews(false);
       }
     );
 
     return () => unsubscribe();
-  }, [bookId]);
+  }, [bookId, reviewsRetry]);
 
   // Ortalama yıldız puanını hesapla
   const averageRating = useMemo(() => {
@@ -189,7 +192,7 @@ export default function BookDetailScreen() {
       }
     } catch (error) {
       console.error('Okuma listesi güncellenirken hata:', error);
-      Alert.alert('Hata', 'Okuma listesi güncellenemedi.');
+      showMessage('Hata', 'Okuma listesi güncellenemedi.');
     } finally {
       setSavingStatus(false);
     }
@@ -201,44 +204,41 @@ export default function BookDetailScreen() {
         await deleteDoc(doc(db, 'reviews', reviewId));
       } catch (error) {
         console.error('Silme hatası:', error);
-        Alert.alert('Hata', 'İnceleme silinirken bir sorun oluştu.');
+        showMessage('Hata', 'İnceleme silinirken bir sorun oluştu.');
       }
     };
 
-    if (Platform.OS === 'web') {
-      if (window.confirm('Bu incelemeyi silmek istediğine emin misin?')) {
-        performDelete();
-      }
-    } else {
-      Alert.alert('İncelemeyi Sil', 'Bu incelemeyi silmek istediğine emin misin?', [
-        { text: 'İptal', style: 'cancel' },
-        { text: 'Sil', style: 'destructive', onPress: performDelete },
-      ]);
-    }
+    confirmAction({
+      title: 'İncelemeyi Sil',
+      message: 'Bu incelemeyi silmek istediğine emin misin?',
+      confirmText: 'Sil',
+      onConfirm: performDelete,
+    });
   };
 
   const descriptionText = bookDetail?.description || '';
   const isLongDescription = descriptionText.length > 220;
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
-      {/* Üst Geri Dönüş Çubuğu */}
-      <View style={styles.topBar}>
-        <TouchableOpacity style={styles.backIconBtn} onPress={() => router.back()}>
-          <Ionicons name="arrow-back" size={22} color={theme.colors.text} />
-          <Text style={styles.backIconText}>Geri</Text>
-        </TouchableOpacity>
-      </View>
+    <ScrollView style={styles.screen} contentContainerStyle={styles.container}>
+      {/* Başlıktaki geri oku yalnızca geçmiş varken çıkar; sayfa doğrudan açıldıysa bu gösterilir */}
+      {!router.canGoBack() && (
+        <View style={styles.topBar}>
+          <TouchableOpacity
+            style={styles.backIconBtn}
+            onPress={() => router.replace('/(tabs)')}
+          >
+            <Ionicons name="arrow-back" size={22} color={theme.colors.text} />
+            <Text style={styles.backIconText}>Ana Sayfa</Text>
+          </TouchableOpacity>
+        </View>
+      )}
 
       {/* Kapak, Başlık ve Meta Bilgiler */}
       <View style={styles.heroSection}>
-        {displayThumbnail ? (
-          <Image source={{ uri: displayThumbnail }} style={styles.cover} />
-        ) : (
-          <View style={styles.coverPlaceholder}>
-            <Ionicons name="book" size={40} color={theme.colors.textLight} />
-          </View>
-        )}
+        <View style={styles.coverWrapper}>
+          <BookCover uri={displayThumbnail} width={130} />
+        </View>
 
         <Text style={styles.title}>{displayTitle}</Text>
         <Text style={styles.author}>{displayAuthors}</Text>
@@ -410,6 +410,20 @@ export default function BookDetailScreen() {
             color={theme.colors.primary}
             style={{ marginVertical: theme.spacing.l }}
           />
+        ) : reviewsError ? (
+          <View style={styles.emptyReviewsBox}>
+            <Ionicons name="cloud-offline-outline" size={30} color={theme.colors.error} />
+            <Text style={styles.emptyReviewsText}>İncelemeler yüklenemedi.</Text>
+            <TouchableOpacity
+              style={styles.expandButtonCentered}
+              onPress={() => {
+                setLoadingReviews(true);
+                setReviewsRetry((c) => c + 1);
+              }}
+            >
+              <Text style={styles.expandButtonText}>Tekrar Dene</Text>
+            </TouchableOpacity>
+          </View>
         ) : bookReviews.length === 0 ? (
           <View style={styles.emptyReviewsBox}>
             <Ionicons
@@ -438,11 +452,16 @@ export default function BookDetailScreen() {
 }
 
 const styles = StyleSheet.create({
+  screen: {
+    backgroundColor: theme.colors.background,
+  },
   container: {
     flexGrow: 1,
+    width: '100%',
+    maxWidth: 720,
+    alignSelf: 'center',
     padding: theme.spacing.l,
     paddingBottom: 40,
-    backgroundColor: theme.colors.background,
   },
   topBar: {
     flexDirection: 'row',
@@ -465,21 +484,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: theme.spacing.l,
   },
-  cover: {
-    width: 130,
-    height: 195,
-    borderRadius: theme.borderRadius.m,
+  coverWrapper: {
     marginBottom: theme.spacing.l,
-    backgroundColor: theme.colors.border,
-  },
-  coverPlaceholder: {
-    width: 130,
-    height: 195,
-    borderRadius: theme.borderRadius.m,
-    marginBottom: theme.spacing.l,
-    backgroundColor: theme.colors.border,
-    justifyContent: 'center',
-    alignItems: 'center',
   },
   title: {
     fontSize: theme.typography.h2,
@@ -610,6 +616,9 @@ const styles = StyleSheet.create({
   expandButton: {
     marginTop: theme.spacing.m,
     alignSelf: 'flex-start',
+  },
+  expandButtonCentered: {
+    marginTop: theme.spacing.m,
   },
   expandButtonText: {
     fontSize: 14,

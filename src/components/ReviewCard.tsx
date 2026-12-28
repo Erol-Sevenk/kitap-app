@@ -1,7 +1,8 @@
 import React from 'react';
-import { View, Text, Image, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Review } from '../types/review';
+import BookCover from './BookCover';
 import { theme } from '../theme';
 
 interface ReviewCardProps {
@@ -51,13 +52,7 @@ export default function ReviewCard({
 
       {/* Orta Kısım: Kitap Bilgisi ve Yıldızlar (Tıklanabilir) */}
       <TouchableOpacity style={styles.bookContainer} onPress={onBookPress} activeOpacity={0.7}>
-        {review.bookThumbnail ? (
-          <Image source={{ uri: review.bookThumbnail }} style={styles.thumbnail} />
-        ) : (
-          <View style={styles.placeholder}>
-            <Text style={styles.placeholderText}>Görsel Yok</Text>
-          </View>
-        )}
+        <BookCover uri={review.bookThumbnail} />
 
         <View style={styles.bookInfo}>
           <Text style={styles.bookTitle} numberOfLines={2}>
@@ -137,25 +132,6 @@ const styles = StyleSheet.create({
     borderRadius: theme.borderRadius.s,
     borderWidth: 1,
     borderColor: theme.colors.border,
-  },
-  thumbnail: {
-    width: 50,
-    height: 75,
-    borderRadius: theme.borderRadius.s,
-    backgroundColor: theme.colors.border,
-  },
-  placeholder: {
-    width: 50,
-    height: 75,
-    borderRadius: theme.borderRadius.s,
-    backgroundColor: theme.colors.border,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  placeholderText: {
-    fontSize: 9,
-    color: theme.colors.textLight,
-    textAlign: 'center',
   },
   bookInfo: {
     flex: 1,

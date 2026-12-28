@@ -6,8 +6,6 @@ import {
   ActivityIndicator,
   StyleSheet,
   TouchableOpacity,
-  Alert,
-  Platform,
   RefreshControl,
 } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -17,6 +15,7 @@ import { db } from '../../../firebaseConfig';
 import { useAuth } from '../../context/AuthContext';
 import { Review } from '../../types/review';
 import ReviewCard from '../../components/ReviewCard';
+import { confirmAction, showMessage } from '../../utils/dialogs';
 import { theme } from '../../theme';
 
 export default function HomeScreen() {
@@ -71,24 +70,16 @@ export default function HomeScreen() {
         await deleteDoc(doc(db, 'reviews', reviewId));
       } catch (err) {
         console.error('Silme hatası:', err);
-        Alert.alert('Hata', 'İnceleme silinirken bir sorun oluştu.');
+        showMessage('Hata', 'İnceleme silinirken bir sorun oluştu.');
       }
     };
 
-    if (Platform.OS === 'web') {
-      if (window.confirm('Bu incelemeyi silmek istediğine emin misin?')) {
-        performDelete();
-      }
-    } else {
-      Alert.alert(
-        'İncelemeyi Sil',
-        'Bu incelemeyi silmek istediğine emin misin?',
-        [
-          { text: 'İptal', style: 'cancel' },
-          { text: 'Sil', style: 'destructive', onPress: performDelete },
-        ]
-      );
-    }
+    confirmAction({
+      title: 'İncelemeyi Sil',
+      message: 'Bu incelemeyi silmek istediğine emin misin?',
+      confirmText: 'Sil',
+      onConfirm: performDelete,
+    });
   };
 
   if (loading) {

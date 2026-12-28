@@ -128,7 +128,8 @@ export const searchBooks = async (
     if (error.name === 'AbortError') {
       return [];
     }
-    if (error.message?.includes('Network request failed')) {
+    // Mobilde "Network request failed", tarayıcılarda "Failed to fetch" vb. TypeError gelir
+    if (error instanceof TypeError) {
       throw new Error('İnternet bağlantısı yok. Bağlantını kontrol edip tekrar dene.');
     }
     throw error;

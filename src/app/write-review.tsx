@@ -1,30 +1,34 @@
 import { theme } from '../theme';
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Image, Alert, TextInput, ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { View, Text, StyleSheet, TouchableOpacity, TextInput, ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
+import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { collection, addDoc, serverTimestamp, doc, getDoc } from 'firebase/firestore';
 import { db } from '../../firebaseConfig';
 import { useAuth } from '../context/AuthContext';
 import StarRating from '../components/StarRating';
+import BookCover from '../components/BookCover';
+import { showMessage } from '../utils/dialogs';
 
 export default function WriteReviewScreen() {
   const router = useRouter();
-  const { id, title, authors, thumbnail } = useLocalSearchParams();
+  const { id, title, authors, thumbnail } = useLocalSearchParams<{
+    id: string;
+    title: string;
+    authors: string;
+    thumbnail: string;
+  }>();
   const { user } = useAuth(); // Giriş yapmış kullanıcıyı alıyoruz
 
   const [rating, setRating] = useState(0);
   const [reviewText, setReviewText] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  if (!id) {
-    Alert.alert('Uyarı', 'Lütfen önce incelemek istediğiniz kitabı seçin.');
-    router.replace('/(tabs)/search');
-    return null;
-  }
+  // Kitap seçilmeden bu sayfa açılırsa Keşfet'e yönlendir
+  if (!id) return <Redirect href="/(tabs)/search" />;
 
   const handleSubmit = async () => {
-    if (rating === 0) return Alert.alert('Eksik Bilgi', 'Lütfen kitaba bir yıldız puanı verin.');
-    if (!user) return Alert.alert('Hata', 'Oturumunuz düşmüş. Lütfen tekrar giriş yapın.');
+    if (rating === 0) return showMessage('Eksik Bilgi', 'Lütfen kitaba bir yıldız puanı verin.');
+    if (!user) return showMessage('Hata', 'Oturumunuz düşmüş. Lütfen tekrar giriş yapın.');
 
     setIsSubmitting(true);
     try {
@@ -45,12 +49,12 @@ export default function WriteReviewScreen() {
         createdAt: serverTimestamp()
       });
 
-      Alert.alert('Başarılı', 'İncelemeniz başarıyla yayınlandı!');
+      showMessage('Başarılı', 'İncelemeniz başarıyla yayınlandı!');
       // Başarılı olunca Ana Sayfaya (Keşfet'e veya Feed'e) döndür
       router.replace('/(tabs)'); 
     } catch (error) {
       console.error(error);
-      Alert.alert('Hata', 'İnceleme gönderilirken bir sorun oluştu. Bağlantınızı kontrol edin.');
+      showMessage('Hata', 'İnceleme gönderilirken bir sorun oluştu. Bağlantınızı kontrol edin.');
     } finally {
       setIsSubmitting(false);
     }
@@ -58,16 +62,10 @@ export default function WriteReviewScreen() {
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
-      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-        <Text style={styles.headerTitle}>İnceleme Yaz</Text>
-        
+      <ScrollView style={styles.screen} contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
         {/* Kitap Kartı */}
         <View style={styles.bookCard}>
-          {thumbnail ? (
-            <Image source={{ uri: thumbnail as string }} style={styles.thumbnail} />
-          ) : (
-            <View style={styles.placeholder}><Text style={styles.placeholderText}>Görsel Yok</Text></View>
-          )}
+          <BookCover uri={thumbnail} width={60} />
           <View style={styles.bookInfo}>
             <Text style={styles.bookTitle} numberOfLines={2}>{title}</Text>
             <Text style={styles.bookAuthors} numberOfLines={1}>{authors}</Text>
@@ -105,7 +103,7 @@ export default function WriteReviewScreen() {
           )}
         </TouchableOpacity>
 
-        <TouchableOpacity style={styles.cancelButton} onPress={() => router.back()} disabled={isSubmitting}>
+        <TouchableOpacity style={styles.cancelButton} onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)'))} disabled={isSubmitting}>
           <Text style={styles.cancelButtonText}>İptal</Text>
         </TouchableOpacity>
       </ScrollView>
@@ -114,12 +112,9 @@ export default function WriteReviewScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flexGrow: 1, padding: theme.spacing.xl, backgroundColor: theme.colors.background },
-  headerTitle: { fontSize: theme.typography.h1, fontWeight: 'bold', marginBottom: theme.spacing.xl, color: theme.colors.text },
+  screen: { backgroundColor: theme.colors.background },
+  container: { flexGrow: 1, width: '100%', maxWidth: 720, alignSelf: 'center', padding: theme.spacing.xl },
   bookCard: { flexDirection: 'row', backgroundColor: theme.colors.surface, padding: theme.spacing.m, borderRadius: theme.borderRadius.m, borderWidth: 1, borderColor: theme.colors.border, marginBottom: theme.spacing.xl },
-  thumbnail: { width: 60, height: 90, borderRadius: theme.borderRadius.s, backgroundColor: theme.colors.border },
-  placeholder: { width: 60, height: 90, borderRadius: theme.borderRadius.s, backgroundColor: theme.colors.border, justifyContent: 'center', alignItems: 'center' },
-  placeholderText: { fontSize: theme.typography.caption, color: theme.colors.textLight },
   bookInfo: { flex: 1, marginLeft: theme.spacing.m, justifyContent: 'center' },
   bookTitle: { fontSize: theme.typography.body, fontWeight: 'bold', color: theme.colors.text, marginBottom: theme.spacing.s },
   bookAuthors: { fontSize: theme.typography.caption, color: theme.colors.textLight },

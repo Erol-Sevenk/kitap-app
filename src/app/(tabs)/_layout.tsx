@@ -13,15 +13,15 @@ export default function TabLayout() {
     }}>
       <Tabs.Screen 
         name="index" 
-        options={{ title: 'Ana Sayfa', tabBarIcon: ({ color }) => <Ionicons name="home" size={24} color={color} /> }} 
+        options={{ title: 'Ana Sayfa', tabBarIcon: ({ color }) => <Ionicons name="home" size={24} color={color as string} /> }} 
       />
       <Tabs.Screen 
         name="search" 
-        options={{ title: 'Keşfet', tabBarIcon: ({ color }) => <Ionicons name="search" size={24} color={color} /> }} 
+        options={{ title: 'Keşfet', tabBarIcon: ({ color }) => <Ionicons name="search" size={24} color={color as string} /> }} 
       />
       <Tabs.Screen 
         name="profile" 
-        options={{ title: 'Profil', tabBarIcon: ({ color }) => <Ionicons name="person" size={24} color={color} /> }} 
+        options={{ title: 'Profil', tabBarIcon: ({ color }) => <Ionicons name="person" size={24} color={color as string} /> }} 
       />
     </Tabs>
   );
